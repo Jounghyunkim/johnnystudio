@@ -30,7 +30,7 @@ export type ListingPage = {
   copyright: string;
   license: string;
   website: string;
-  /** https 주소 또는 이메일 */
+  /** 웹 주소(http·https) 또는 이메일 */
   support: string;
   privacy_url: string;
   ms_store_url: string;
@@ -104,7 +104,7 @@ export function isMsStoreUrl(raw: string): boolean {
   return /^https:\/\/apps\.microsoft\.com\/detail\/[0-9A-Za-z]{12}\/?(\?hl=[A-Za-z-]{2,10})?$/.test(raw.trim());
 }
 
-/** 지원 연락처가 이메일인가 (아니면 https 주소) */
+/** 지원 연락처가 이메일인가 (아니면 웹 주소) */
 export const isEmail = (s: string) => s.includes("@") && !s.includes("/");
 
 /** 소개 자료에 보여 줄 것이 있는가 (그림·가격 포함) */
@@ -135,14 +135,35 @@ export const listingEditHref = (code: string, kind: ListingKind = "store") => (k
 export const galleryImageSrc = (kind: ListingKind, code: string, id: string) =>
   kind === "store" ? `/api/store/apps/${enc(code)}/gallery/${enc(id)}` : `/api/showroom/services/${enc(code)}/gallery/${enc(id)}`;
 
-/** https 주소의 호스트 (아니면 null). 회원이 준 링크는 https 만 링크로 만든다 */
-export function httpsHost(raw: string): string | null {
+/**
+ * 회원이 준 바깥 주소의 호스트 (아니면 null). 회원이 준 링크는 이 검사를 지난 주소만 링크로 만든다.
+ * http·https, 아이디 없음, 호스트는 점이 있는 도메인이나 공인 IP 주소. localhost 와 집 안·사내 IP 는 받지 않는다 (방문자의 공유기를 가리킨다).
+ * 서버 규칙(api/app/showroom/service.py 의 clean_url, ADR-0019)과 같게 둔다. IP 의 다른 표기(0x7f.1 같은)는 브라우저의 URL 이 바로잡아 준다.
+ */
+export function publicWebHost(raw: string): string | null {
+  let u: URL;
   try {
-    const u = new URL(raw);
-    return u.protocol === "https:" && u.hostname.includes(".") && !u.username && !u.password ? u.hostname : null;
+    u = new URL(raw.trim());
   } catch {
     return null;
   }
+  if ((u.protocol !== "http:" && u.protocol !== "https:") || u.username || u.password) return null;
+  const host = u.hostname.toLowerCase();
+  if (!host || host === "localhost" || host.endsWith(".localhost")) return null;
+  if (host.startsWith("[")) return /^\[[23][0-9a-f]{0,3}:/.test(host) ? host : null; // IPv6 는 공인 주소(2000::/3)만
+  const v4 = /^(\d+)\.(\d+)\.\d+\.\d+$/.exec(host);
+  if (v4) return isPublicIpv4(Number(v4[1]), Number(v4[2])) ? host : null;
+  const labels = host.replace(/\.$/, "").split(".");
+  const last = labels[labels.length - 1] ?? "";
+  return labels.length >= 2 && !/^\d+$/.test(last) ? host : null;
+}
+
+/** 공인 IPv4 인가 (앞 두 칸으로 가린다: 0·10·127·169.254·172.16~31·192.168·100.64~127·224 이상은 아니다) */
+function isPublicIpv4(a: number, b: number): boolean {
+  if (a === 0 || a === 10 || a === 127 || a >= 224) return false;
+  if ((a === 169 && b === 254) || (a === 192 && b === 168)) return false;
+  if (a === 172 && b >= 16 && b <= 31) return false;
+  return !(a === 100 && b >= 64 && b <= 127);
 }
 
 /** 한 줄에 하나(또는 쉼표)로 쓴 목록 → 배열. 빈 줄과 같은 값은 뺀다 */

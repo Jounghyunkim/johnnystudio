@@ -32,6 +32,7 @@ from .passwords import burn_time, hash_password, needs_rehash, password_problem,
 from .security import ip_hash, new_token, normalize_email, safe_next, token_hash
 from .showroom import service as showroom
 from .store import service as store
+from .story import service as story
 
 log = logging.getLogger("johnnystudio.auth")
 router = APIRouter(prefix="/api")
@@ -467,6 +468,7 @@ def delete_account(
     db.execute(delete(Bookmark).where(Bookmark.user_id == session.user_id))
     store.purge_user(db, settings, session.user_id)  # Store 에 올린 앱·파일 (ADR-0012)
     showroom.purge_user(db, settings, session.user_id)  # Showroom 서비스·그림
+    story.purge_user(db, settings, session.user_id)  # 운영자가 올리던 Story 영상 파일 (올린 영상은 남는다, ADR-0021)
     db.execute(delete(AuthSession).where(AuthSession.user_id == session.user_id))
     if user is not None:
         db.execute(delete(LoginToken).where(LoginToken.email == user.email))

@@ -2,7 +2,7 @@ import { deflateRawSync } from "node:zlib";
 
 import { describe, expect, it } from "vitest";
 
-import { emptyPage, httpsHost, splitLines } from "./listing";
+import { emptyPage, publicWebHost, splitLines } from "./listing";
 import { BundleError, readListingFile } from "./listing-bundle";
 import { addImages, applyImport, newDraft, pageInput, removeImage, saveListing } from "./listing-draft";
 import { cleanImagePath, parseListingMarkdown } from "./listing-format";
@@ -301,12 +301,30 @@ describe("편집 상태", () => {
 });
 
 describe("도우미", () => {
-  it("목록 나누기·https 호스트", () => {
+  it("목록 나누기·바깥 주소 호스트", () => {
     expect(splitLines("- 하나\n2) 둘\n\n하나\n• 셋")).toEqual(["하나", "둘", "셋"]);
     expect(splitLines("메모, 노트，회의록、메모", true)).toEqual(["메모", "노트", "회의록"]);
-    expect(httpsHost("https://Docs.Example.com/a")).toBe("docs.example.com");
-    expect(httpsHost("http://example.com")).toBeNull();
-    expect(httpsHost("javascript:alert(1)")).toBeNull();
+    expect(publicWebHost("https://Docs.Example.com/a")).toBe("docs.example.com");
+    // 2026-11-28 부터 http 와 공인 IP 주소도 링크로 만든다 (ADR-0019)
+    expect(publicWebHost("http://example.com")).toBe("example.com");
+    expect(publicWebHost("http://124.62.127.119:3300/")).toBe("124.62.127.119");
+    expect(publicWebHost("https://[2606:4700:4700::1111]/")).toBe("[2606:4700:4700::1111]");
+    for (const bad of [
+      "javascript:alert(1)",
+      "ftp://example.com",
+      "https://u:p@example.com",
+      "http://localhost:3000",
+      "http://intranet/",
+      "http://192.168.0.1/",
+      "http://10.1.2.3/",
+      "http://172.20.0.1/",
+      "http://169.254.169.254/",
+      "http://127.1/", // 브라우저가 127.0.0.1 로 바로잡는다
+      "http://0x7f.0.0.1/",
+      "http://[::1]/",
+      "http://[fe80::1]/",
+    ])
+      expect(publicWebHost(bad), bad).toBeNull();
   });
 
   it("프롬프트에 양식·분류·규칙이 들어 있다", () => {
@@ -320,6 +338,21 @@ describe("도우미", () => {
     expect(p).toContain("지어내지 않는다");
     expect(p).toContain("https://johnnystudio.net/store/guide/");
     expect(listingPrompt("store", categories)).toContain("Tauri");
+  });
+
+  it("Android·Mac·Linux 앱은 Microsoft Store 항목 없이, 플랫폼에 맞는 캡처·환경 예시로 (ADR-0020)", () => {
+    const android = listingPrompt("store", categories, "", msCategories, "android");
+    expect(android).not.toContain("Microsoft Store");
+    expect(android).toContain("Store(Android 앱)");
+    expect(android).toContain("adb exec-out screencap");
+    expect(android).toContain("Android 8.0 이상");
+    expect(listingPrompt("store", categories, "", msCategories, "macos")).toContain("macOS 13 이상");
+    expect(listingPrompt("store", categories, "", msCategories, "windows")).toContain("Microsoft Store");
+
+    const p = parseListingMarkdown(listingTemplate("store", categories, msCategories, "linux"));
+    expect(p.warnings).toEqual([]);
+    expect(p.meta).toMatchObject({ ms_store_url: "", ms_category: "" });
+    expect(p.requirements[0]).toContain("Ubuntu");
   });
 });
 

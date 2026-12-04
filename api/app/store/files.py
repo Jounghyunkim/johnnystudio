@@ -23,7 +23,8 @@ log = logging.getLogger("johnnystudio.store")
 UPLOAD_ID = re.compile(r"^[0-9a-f]{32}$")
 STORAGE_KEY = re.compile(r"^[0-9a-f]{40}$")
 
-# 받는 형식 (JohnnyStore 와 같다). 분석기(analyze.py)가 확장자와 실제 내용이 맞는지 다시 본다
+# 받는 형식 (Windows 는 JohnnyStore 와 같다). 플랫폼마다 다르다 (analyze.PLATFORM_EXTENSIONS, ADR-0020).
+# 분석기(analyze.py)가 확장자와 실제 내용이 맞는지 다시 본다
 ALLOWED_EXTENSIONS = (".exe", ".msi", ".msix", ".zip", ".7z")
 
 
@@ -82,8 +83,8 @@ def sha256_of(path: Path) -> str:
     return h.hexdigest()
 
 
-def safe_file_name(raw: str) -> str | None:
-    """내려받을 때 보여 줄 파일 이름. 경로·제어 문자를 빼고, 허용 확장자가 아니면 None.
+def safe_file_name(raw: str, extensions: tuple[str, ...] = ALLOWED_EXTENSIONS) -> str | None:
+    """내려받을 때 보여 줄 파일 이름. 경로·제어 문자를 빼고, 허용 확장자(extensions, 소문자)가 아니면 None.
 
     저장 경로에는 쓰지 않는다 (저장은 무작위 키). 그래도 Content-Disposition 에 들어가므로 깨끗하게 만든다.
     """
@@ -92,7 +93,7 @@ def safe_file_name(raw: str) -> str | None:
     name = re.sub(r'[<>:"|?*;]', "_", name).strip(" .")
     if not name or len(name) > 200:
         return None
-    if not name.lower().endswith(ALLOWED_EXTENSIONS):
+    if not name.lower().endswith(extensions):
         return None
     stem = name.rsplit(".", 1)[0]
     if not stem.strip(" ._-"):

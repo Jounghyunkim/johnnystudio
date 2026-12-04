@@ -75,6 +75,10 @@ class Page(HTMLParser):
 
         if a.get("id"):
             self.ids.add(a["id"])
+        # #조각이 스크롤할 곳이 아니라 화면 상태(메뉴)를 고르는 페이지는 그 값을 data-fragment 로 적는다
+        # (설정 화면의 #account · #app · #general: components/settings/settings-shell.tsx). 링크 검사는 그대로 한다
+        if a.get("data-fragment"):
+            self.ids.add(a["data-fragment"])
         if "style" in a:
             self.problems.append((line, f'<{tag} style="…"> 인라인 스타일 (CSP 가 막는다 → CSS 파일로)'))
         for name in a:

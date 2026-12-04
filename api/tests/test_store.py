@@ -11,8 +11,9 @@ from sqlalchemy import select
 
 from app.config import Settings
 from app.store import service
-from app.store.models import StoreApp, StoreRelease, StoreReport, StoreUpload
+from app.store.models import StoreApp, StoreAppPlatform, StoreRelease, StoreReport, StoreUpload
 from app.store.scan import ScanResult
+from tests import packages
 from tests.conftest import FakeMailer, make_client, make_pe
 
 COOKIE = "johnnystudio_session"
@@ -62,15 +63,16 @@ def become_publisher(c: TestClient, name: str = "개발자 김") -> None:
     assert r.status_code == 200, r.text
 
 
-def upload(c: TestClient, data: bytes, name: str = "My-Tool_1.2.0_x64-setup.exe", chunk: int | None = None) -> dict:
-    r = c.post("/api/store/uploads", json={"file_name": name, "size": len(data)})
+def upload(c: TestClient, data: bytes, name: str = "My-Tool_1.2.0_x64-setup.exe", chunk: int | None = None, platform: str | None = None) -> dict:
+    start = {"file_name": name, "size": len(data)} | ({"platform": platform} if platform else {})
+    r = c.post("/api/store/uploads", json=start)
     assert r.status_code == 201, r.text
     uid = r.json()["id"]
     step = chunk or len(data)
     for offset in range(0, len(data), step):
         r = c.put(f"/api/store/uploads/{uid}?offset={offset}", content=data[offset : offset + step])
         assert r.status_code == 200, r.text
-    r = c.post(f"/api/store/uploads/{uid}/complete")
+    r = c.post(f"/api/store/uploads/{uid}/complete" + (f"?platform={platform}" if platform else ""))
     assert r.status_code == 200, r.text
     return r.json()
 
@@ -566,6 +568,7 @@ def test_official_filter_lists_only_admin_apps(people: Accounts) -> None:
     assert sorted(a["name"] for a in guest.get("/api/store/apps").json()["apps"]) == ["Johnny Tool", "Member Tool"]
     official = guest.get("/api/store/apps?official=true").json()["apps"]
     assert [(a["name"], a["official"]) for a in official] == [("Johnny Tool", True)]
+    assert official[0]["published_at"]  # Life Log 가 공개한 날에 둔다 (ADR-0022)
     assert guest.get("/api/store/apps?official=true&q=member").json()["apps"] == []
 
 
@@ -641,3 +644,111 @@ def test_files_origin_must_be_a_bare_origin() -> None:
     assert load_settings({"JOHNNYSTUDIO_STORE_FILES_ORIGIN": "https://dl.example.net/"}).store_files_origin == "https://dl.example.net"
     with pytest.raises(ConfigError):
         load_settings({"JOHNNYSTUDIO_STORE_FILES_ORIGIN": "https://dl.example.net/files"})
+
+
+# ── 플랫폼 (ADR-0020) ──
+
+
+def submit_apk(c: TestClient) -> dict:
+    a = upload(c, packages.make_apk(), "notes-2.1.0.apk", platform="android")
+    r = c.post(
+        "/api/store/apps",
+        json={"upload_id": a["upload_id"], "platform": "android", "name": a["suggested"]["name"], "category": "productivity", "version": a["suggested"]["version"]},
+    )
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+def test_meta_lists_platforms_and_formats(store: TestClient) -> None:
+    platforms = store.get("/api/store/meta").json()["platforms"]
+    assert list(platforms) == ["windows", "android", "macos", "linux"]
+    assert platforms["android"] == {"label": "Android", "extensions": [".apk"]}
+    assert ".AppImage" in platforms["linux"]["extensions"]
+
+
+def test_android_app_upload_review_and_platform_filter(people: Accounts) -> None:
+    dev = people.use("dev@example.com")
+    become_publisher(dev)
+    a = upload(dev, packages.make_apk(), "notes-2.1.0.apk", platform="android")
+    assert (a["platform"], a["file_type"], a["arch"]) == ("android", "apk", "arm64")
+    assert (a["bundle_id"], a["min_os"], a["signed"], a["signed_known"]) == ("com.example.notes", "Android 8.0 이상", True, True)
+    assert a["suggested"] == {"name": "메모 앱", "version": "2.1.0", "summary": ""}
+    assert a["icon"] and a["icon"].startswith("data:image/png;base64,")
+
+    app = submit_apk(dev)
+    assert (app["platform"], app["platform_label"], app["has_icon"]) == ("android", "Android", True)
+    release = app["releases"][0]
+    assert (release["file_type"], release["bundle_id"], release["min_os"]) == ("apk", "com.example.notes", "Android 8.0 이상")
+    approve_latest(people, app)
+    win = approve_latest(people, submit(people.use("dev@example.com")))
+    assert win["platform"] == "windows"
+
+    guest = people.use(None)
+    codes = lambda q: [x["code"] for x in guest.get(f"/api/store/apps{q}").json()["apps"]]  # noqa: E731
+    assert set(codes("")) == {app["code"], win["code"]}
+    assert codes("?platform=android") == [app["code"]]
+    assert codes("?platform=windows") == [win["code"]]
+    assert codes("?platform=linux") == []
+    assert set(codes("?platform=nothing")) == {app["code"], win["code"]}  # 모르는 값은 거르지 않는다
+    card = next(x for x in guest.get("/api/store/apps?platform=android").json()["apps"])
+    assert (card["platform"], card["arch"]) == ("android", "arm64")
+    r = guest.get(release["download_url"])
+    assert r.status_code == 200 and r.content[:2] == b"PK"
+    assert r.headers["content-type"] == "application/octet-stream" and 'filename="notes-2.1.0.apk"' in r.headers["content-disposition"]
+
+
+def test_platform_formats_and_mismatches_are_refused(people: Accounts) -> None:
+    dev = people.use("dev@example.com")
+    become_publisher(dev)
+    r = dev.post("/api/store/uploads", json={"file_name": "tool.exe", "size": 100, "platform": "android"})
+    assert r.status_code == 415 and ".apk" in r.json()["detail"]["message"]
+    r = dev.post("/api/store/uploads", json={"file_name": "tool.apk", "size": 100, "platform": "ios"})
+    assert r.status_code == 400
+
+    # Windows 로 분석한 파일로 Android 앱을 만들 수 없다
+    a = upload(dev, make_pe(0x8664, b"x" * 100), "tool-1.0.0.exe")
+    r = dev.post("/api/store/apps", json={"upload_id": a["upload_id"], "platform": "android", "name": "도구", "version": "1.0.0"})
+    assert r.status_code == 400 and r.json()["detail"]["code"] == "platform_mismatch"
+
+    # Android 앱에 Windows 파일을 새 버전으로 올릴 수 없다
+    app = submit_apk(dev)
+    b = upload(dev, make_pe(0x8664, b"y" * 100), "tool-2.0.0.exe")
+    r = dev.post(f"/api/store/apps/{app['code']}/releases", json={"upload_id": b["upload_id"], "version": "2.2.0"})
+    assert r.status_code == 400 and r.json()["detail"]["code"] == "platform_mismatch"
+
+    # 같은 업로드를 다른 플랫폼으로 다시 분석하지 않는다
+    c = upload(dev, packages.make_apk(), "notes.apk", platform="android")
+    r = dev.post(f"/api/store/uploads/{c['upload_id']}/complete?platform=windows")
+    assert r.status_code == 409
+
+
+def test_unanalyzable_linux_tarball_still_uploads(people: Accounts) -> None:
+    dev = people.use("dev@example.com")
+    become_publisher(dev)
+    a = upload(dev, packages.make_targz(), "notes-3.4.0-linux-x86_64.tar.gz", platform="linux")
+    assert (a["file_type"], a["arch"], a["signed_known"]) == ("tar.gz", "x64", False)
+    r = dev.post("/api/store/apps", json={"upload_id": a["upload_id"], "platform": "linux", "name": "Notes", "version": "3.4.0", "arch": "universal"})
+    assert r.status_code == 201, r.text
+    release = r.json()["releases"][0]
+    assert (release["arch"], release["signed"], release["signed_known"]) == ("universal", False, False)
+
+
+def test_apps_without_platform_record_are_windows(people: Accounts) -> None:
+    dev = people.use("dev@example.com")
+    become_publisher(dev)
+    app = approve_latest(people, submit(people.use("dev@example.com")))
+    with people.client.app.state.db.new_session() as s:  # 플랫폼을 나누기 전에 올린 앱처럼
+        s.execute(StoreAppPlatform.__table__.delete())
+        s.commit()
+    guest = people.use(None)
+    assert guest.get(f"/api/store/apps/{app['code']}").json()["platform"] == "windows"
+    assert [x["code"] for x in guest.get("/api/store/apps?platform=windows").json()["apps"]] == [app["code"]]
+
+
+def test_account_deletion_removes_platform_rows(people: Accounts) -> None:
+    dev = people.use("dev@example.com")
+    become_publisher(dev)
+    submit_apk(dev)
+    assert len(rows(dev, StoreAppPlatform)) == 1
+    assert dev.delete("/api/account").status_code == 204
+    assert rows(people.client, StoreAppPlatform) == []

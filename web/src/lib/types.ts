@@ -2,6 +2,7 @@
  * 클라이언트 컴포넌트에 넘기는 가벼운 형태. fs 를 쓰는 content.ts 를 클라이언트 번들에 끌어들이지 않도록 따로 둔다.
  */
 import type { AssetStatus, AssetType, LogKind } from "./schema";
+import type { StorePlatform } from "./store-platforms";
 
 export interface QuickAction {
   label: string;
@@ -36,10 +37,13 @@ export interface AssetSummary {
 }
 
 /**
- * Store 목록에 '공식'으로 함께 보이는 Library 의 Windows 앱 (ADR-0012). Store DB 로 옮기지 않은(storeApp 이 없는) 작품만이고, 누르면 Library 상세로 간다.
+ * Store 목록에 '공식'으로 함께 보이는 Library 의 앱 (ADR-0012). Store DB 로 옮기지 않은(storeApp 이 없는) 작품만이고, 누르면 Library 상세로 간다.
+ * 데스크톱 앱은 Windows(없으면 macOS·Linux) 파일, 안드로이드 앱은 APK 가 있는 것 (ADR-0020)
  */
 export interface OfficialStoreApp {
   slug: string;
+  /** Store ▾ 의 어느 플랫폼에 보이나 */
+  platform: StorePlatform;
   title: string;
   summary: string;
   tags: string[];
@@ -47,7 +51,7 @@ export interface OfficialStoreApp {
   image?: string;
   version: string;
   size?: number;
-  /** 최신 Windows 파일의 공개일, 없으면 작품 날짜 */
+  /** 그 플랫폼 최신 파일의 공개일, 없으면 작품 날짜 */
   date?: string;
   /** Microsoft Store 주소 (있으면 카드에 바로가기) */
   microsoftStore?: string;
@@ -61,6 +65,9 @@ export interface OfficialShowroomService {
   tags: string[];
   /** 아이콘, 없으면 대표 이미지 */
   image?: string;
+  /** 대표 이미지 (목록 카드에 크게 보인다) */
+  cover?: string;
+  coverAlt?: string;
   url: string;
   date?: string;
 }
@@ -82,4 +89,12 @@ export interface TimelineItem {
   href?: string;
   assetType?: AssetType;
   draft: boolean;
+  /** 같은 작품을 묶는 이름 (lib/timeline-graph.ts 의 familyKey). 먼저 공개한 유형이 본줄, 다른 유형은 브랜치 (ADR-0022) */
+  family?: string;
+  /** 공개한 시각 (ISO). API 에서 온 줄만 있다. 같은 날 공개한 같은 작품의 앞뒤를 가린다 */
+  at?: string;
+  /** 이 기록의 이름표 (lib/timeline-graph.ts 의 …NodeId). 부모 노드를 가리키고 고를 때 쓴다 (ADR-0025) */
+  id?: string;
+  /** 운영자가 고른 부모 기록의 id. 없으면 루트(본줄). 브라우저가 API 의 관계를 받아 단다 (lib/life-log.ts 의 applyParents) */
+  parent?: string;
 }

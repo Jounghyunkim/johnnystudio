@@ -12,6 +12,11 @@ describe("Store 주소", () => {
     expect(parseStoreQuery("?sort=popular").sort).toBe("new");
   });
 
+  it("플랫폼 페이지는 API 를 부를 때만 ?platform= 을 붙인다 (화면 주소는 /store/<플랫폼>/)", () => {
+    expect(toStoreSearch({ q: "메모", category: "", sort: "new" }, "android")).toBe("?platform=android&q=%EB%A9%94%EB%AA%A8");
+    expect(toStoreSearch({ q: "", category: "", sort: "new" })).toBe("");
+  });
+
   it("앱 코드는 영문·숫자 4~12자만 받는다", () => {
     expect(parseAppCode("AveRZ5ed")).toBe("AveRZ5ed");
     for (const bad of [null, "", "abc", "../admin", "a b c d", "x".repeat(13)]) expect(parseAppCode(bad)).toBeNull();
@@ -28,8 +33,8 @@ describe("Store 주소", () => {
 describe("Store 목록 합치기 (공식 앱 + 회원 앱)", () => {
   const categories = { utility: "유틸리티", productivity: "생산성", other: "기타" };
   const official = [
-    { slug: "wlt", title: "WLT", summary: "경량 터미널", tags: ["개발 도구", "데스크톱"], version: "0.3.2", date: "2026-11-16" },
-    { slug: "johnny-planner", title: "JohnnyPlanner", summary: "학습 플래너", tags: ["교육", "생산성"], version: "0.1.0", date: "2026-11-24" },
+    { slug: "wlt", platform: "windows" as const, title: "WLT", summary: "경량 터미널", tags: ["개발 도구", "데스크톱"], version: "0.3.2", date: "2026-11-16" },
+    { slug: "johnny-planner", platform: "windows" as const, title: "JohnnyPlanner", summary: "학습 플래너", tags: ["교육", "생산성"], version: "0.1.0", date: "2026-11-24" },
   ];
   const member = {
     code: "AveRZ5ed", name: "Alpha Notes", summary: "메모", category: "utility", category_label: "유틸리티", publisher: "개발자",

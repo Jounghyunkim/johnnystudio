@@ -27,6 +27,12 @@ SCAN_STATUSES = ("queued", "scanning", "clean", "infected", "error", "skipped")
 UPLOAD_STATUSES = ("receiving", "ready", "used")
 REPORT_STATUSES = ("open", "actioned", "dismissed")
 
+# 앱이 도는 곳 (ADR-0020, 메뉴 Store ▾ 의 순서). 받는 형식은 analyze.PLATFORM_EXTENSIONS.
+# 앱 하나는 플랫폼 하나다 (같은 앱의 macOS 판은 앱을 하나 더 올린다)
+PLATFORMS: dict[str, str] = {"windows": "Windows", "android": "Android", "macos": "macOS", "linux": "Linux"}
+# 플랫폼 기록이 없는 앱 (플랫폼을 나누기 전에 올린 앱은 모두 Windows 다)
+DEFAULT_PLATFORM = "windows"
+
 # JohnnyStore 와 같은 분류
 CATEGORIES: dict[str, str] = {
     "utility": "유틸리티",
@@ -99,6 +105,21 @@ class StoreApp(Base):
     )
     # 소개 자료 (ADR-0013). 없을 수도 있다. 테이블에 열을 더하지 않으려고 따로 둔다
     page: Mapped[StoreAppPage | None] = relationship(cascade="all, delete-orphan", passive_deletes=True, lazy="selectin")
+    # 플랫폼 (ADR-0020). 열을 더하면 개발 DB 를 다시 만들어야 해서 따로 둔다. 없으면 Windows
+    target: Mapped[StoreAppPlatform | None] = relationship(cascade="all, delete-orphan", passive_deletes=True, lazy="selectin")
+
+    @property
+    def platform(self) -> str:
+        return self.target.platform if self.target is not None else DEFAULT_PLATFORM
+
+
+class StoreAppPlatform(Base):
+    """앱의 플랫폼 (windows · android · macos · linux, ADR-0020). 앱을 만들 때 정하고 바꾸지 않는다 (버전 파일의 형식이 플랫폼마다 달라서)"""
+
+    __tablename__ = "store_app_platforms"
+
+    app_id: Mapped[int] = mapped_column(ForeignKey("store_apps.id", ondelete="CASCADE"), primary_key=True)
+    platform: Mapped[str] = mapped_column(String(16), default=DEFAULT_PLATFORM, index=True)
 
 
 class StoreAppPage(Base):
@@ -130,9 +151,11 @@ class StoreRelease(Base):
     stored: Mapped[bool] = mapped_column(Boolean, default=True)
     size: Mapped[int] = mapped_column(BigInteger)
     sha256: Mapped[str] = mapped_column(String(64), index=True)
+    # exe msi msix zip 7z (Windows) · apk · dmg pkg zip (macOS) · appimage deb rpm tar.gz tar.xz (Linux)
     file_type: Mapped[str] = mapped_column(String(8))
     arch: Mapped[str] = mapped_column(String(12), default="unknown")
-    # Authenticode 서명 블록이 있는가 (서명이 유효한지는 확인하지 않는다)
+    # 서명 블록이 있는가: Authenticode·APK 서명·macOS 코드 서명·패키지 서명 (서명이 유효한지는 확인하지 않는다).
+    # dmg·AppImage·tar 는 확인하지 않는다 (meta.signed_known = False)
     signed: Mapped[bool] = mapped_column(Boolean, default=False)
     meta: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     status: Mapped[str] = mapped_column(String(16), default="pending", index=True)

@@ -1,7 +1,7 @@
 # ADR-0018: 상단 메뉴에 'Story ▾' 를 두고, 영상·사진·글·하드웨어는 Story 의 유형별 페이지에 모은다
 
-- **상태**: 제안됨
-- **날짜**: 2026-11-27 (결정 5: 2026-11-28)
+- **상태**: 제안됨 (결정 1·6 의 헤더 메뉴 'Story ▾' 와 결정 5 의 묶음 이름·Life Log 탭은 대체됨 → [ADR-0027](0027-library-life-log-top-menu.md): 헤더는 Life Log · Library(바로 이동), 묶음 이름은 Library. 결정 3 의 영상 페이지는 일부 대체됨 → [ADR-0021](0021-story-videos-in-api.md): 영상은 운영자가 사이트 화면에서 넣는 API·DB 목록. 글 페이지도 일부 대체됨 → [ADR-0024](0024-story-posts-handwriting-font.md): 글은 운영자가 사이트 화면에서 쓰는 손글씨 글)
+- **날짜**: 2026-11-27 (결정 5: 2026-11-28, 결정 6: 2026-12-03)
 - **관련**: [ADR-0012](0012-member-store.md) 결정 13 (메뉴와 구분선 → 이 ADR 이 구분선 앞을 바꾼다), [ADR-0015](0015-library-as-official-view.md) (Library = Store·Showroom 의 공식 앱·서비스, 재검토 조건),
   [ADR-0016](0016-android-app-type.md) (작품 유형)
 
@@ -10,6 +10,7 @@
 - 사용자 요청 (2026-11-27): "상단 메뉴에 Story를 만들고 그 하위 메뉴로 Library, Life Log, Blog, 영상, 사진, 글, 하드웨어 메뉴를 추가해 주세요."
   - 사용자 결정: Blog 는 바깥 블로그(https://atozcode.tistory.com/)를 연다. 영상·사진·글·하드웨어는 유형별 페이지를 따로 둔다 (Library 유형 필터가 아니라)
 - 사용자 요청 (2026-11-28): "Story의 하위 메뉴 클릭 시 스토리 아래 하위 메뉴로 바로 이동할 수 있도록 다른 메뉴들 표시하고 현재 위치를 표시하고 탭형태의 메뉴들을 표시해 주세요." → 결정 5
+- 사용자 요청 (2026-12-03): "Story의 첫번째 화면을 Life Log로 변경해 주세요." → 결정 6
 - 메뉴는 `Library · Life Log · Work with me · About | Store · Showroom` 이었다 (ADR-0012 결정 13).
 - ADR-0015 로 Library 는 Store·Showroom 의 공식 앱·서비스를 모아 보는 곳이 됐다. 재검토 조건에 "영상·사진·글처럼 Store·Showroom 에 없는 작품이 늘면 그 유형의 자리를 다시 정한다"가 있었다.
 
@@ -33,6 +34,9 @@
    - 좁은 화면: 탭 줄만 옆으로 넘기고(페이지는 넘치지 않는다), 처음 그릴 때 지금 탭을 가운데로 옮긴다
    - 탭은 페이지를 옮기는 링크다. 같은 페이지 안의 내용을 바꾸는 ARIA `tablist` 가 아니므로 `<nav aria-label="Story 메뉴">` 로 둔다
    - Store · Showroom · Work with me · About 에는 두지 않는다
+6. **Story 의 첫 화면은 Life Log 다** (2026-12-03). Story ▾ 아래 순서를 **Life Log · Library · Blog · 영상 · 사진 · 글 · 하드웨어** 로 바꾼다 (결정 1·5 의 'Library · Life Log' 순서를 바꾼다).
+   - Story 는 따로 페이지가 없는 묶음이다 (`/story/` 주소가 없다). 그래서 '첫 화면'은 펼침 메뉴·휴대폰 메뉴·Story 탭·바닥글에서 맨 앞에 오는 항목이다 (`lib/nav.ts` 의 `storyNav` 한 곳)
+   - 주소(`/log/`·`/library/`)와 각 페이지의 내용은 그대로다
 
 ## 검토한 선택지
 

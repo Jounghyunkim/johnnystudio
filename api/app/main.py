@@ -3,7 +3,7 @@
     uvicorn --factory app.main:create_app --host 127.0.0.1 --port 8082
 
 정적 사이트(web/out)는 nginx 가 내주고, /api/ 만 이 앱으로 넘어온다 (ADR-0007).
-회원(app/auth.py), Store(app/store/), Showroom(app/showroom/) 세 묶음이다 (ADR-0012). 회원의 즐겨찾기는 app/bookmarks.py (ADR-0017). 설정 화면용 현황·캐시 지우기는 app/site.py.
+회원(app/auth.py), Store(app/store/), Showroom(app/showroom/) 세 묶음이다 (ADR-0012). Story 영상(운영자가 올린다)은 app/story/ (ADR-0021), Story 글(손글씨 글꼴 파일과 글)은 app/story/posts.py (ADR-0024). 회원의 즐겨찾기는 app/bookmarks.py (ADR-0017). Life Log 의 부모 노드는 app/lifelog.py (ADR-0025). 설정 화면용 현황·캐시 지우기는 app/site.py.
 """
 
 from __future__ import annotations
@@ -17,9 +17,12 @@ from fastapi.responses import JSONResponse
 
 from .auth import router
 from .bookmarks import router as bookmarks_router
+from .lifelog import router as lifelog_router
 from .showroom.router import router as showroom_router
 from .site import router as site_router
 from .store.router import router as store_router
+from .story.posts import router as story_posts_router
+from .story.router import router as story_router
 from .config import Settings, load_settings
 from .db import Database
 from .mailer import Mailer, make_mailer
@@ -74,4 +77,7 @@ def create_app(settings: Settings | None = None, mailer: Mailer | None = None) -
     app.include_router(store_router)
     app.include_router(showroom_router)
     app.include_router(site_router)
+    app.include_router(story_router)
+    app.include_router(story_posts_router)
+    app.include_router(lifelog_router)
     return app

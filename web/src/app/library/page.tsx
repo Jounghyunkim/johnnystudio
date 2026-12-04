@@ -8,13 +8,14 @@ import { isStoryType } from "@/lib/story";
 
 export const metadata: Metadata = {
   title: "Library",
-  description: "JohnnyStudio가 Store와 Showroom에 올린 앱과 웹 서비스를 한곳에서 찾습니다.",
+  description: "JohnnyStudio가 Store와 Showroom에 올린 앱과 웹 서비스, 그리고 영상을 한곳에서 찾습니다.",
 };
 
 export default function LibraryPage() {
-  // 영상·사진·글·하드웨어는 Story ▾ 의 유형별 페이지에 모은다 (ADR-0018). Library 는 앱·서비스 (ADR-0015)
+  // 사진·글·하드웨어는 유형별 페이지(/story/<유형>/, 머리글의 탭)에 모은다 (ADR-0018). Library 는 앱·서비스 (ADR-0015)와 영상 (ADR-0026).
+  // 영상은 브라우저가 Story 영상 목록에서 더한다 (use-official-assets.ts). 작품 파일로 만든 영상이 있으면 그것도 함께 보인다
   const assets = getAssets()
-    .filter((a) => !isStoryType(a.type))
+    .filter((a) => !isStoryType(a.type) || a.type === "video")
     .map(toSummary);
   return (
     <>
@@ -22,7 +23,7 @@ export default function LibraryPage() {
         current="/library/"
         eyebrow="Unified Asset Library"
         title="Library"
-        description="JohnnyStudio가 Store와 Showroom에 올린 앱과 웹 서비스를 한자리에 모았습니다. 누르면 Store·Showroom의 소개로 갑니다."
+        description="JohnnyStudio가 Store와 Showroom에 올린 앱과 웹 서비스, 그리고 영상을 한자리에 모았습니다. 누르면 Store·Showroom의 소개나 영상 보기로 갑니다."
       />
       <Container className="py-12">
         <LibraryBrowser assets={assets} />

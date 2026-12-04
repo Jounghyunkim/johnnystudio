@@ -2,11 +2,12 @@ import { ArrowRight, BookMarked, Store } from "lucide-react";
 import Link from "next/link";
 
 import { AssetGrid } from "@/components/asset-card";
-import { Faq, FeaturedSpotlight, Principles, Process, Steps, TypeBoard } from "@/components/landing";
+import { Faq, FeaturedSpotlight, Principles, Process, Steps } from "@/components/landing";
+import { LifeLogCount, LifeLogTimeline } from "@/components/life-log-timeline";
 import { LogoFull, LogoMark } from "@/components/logo-mark";
-import { Timeline } from "@/components/timeline";
+import { OfficialCount, TypeBoard } from "@/components/type-board";
 import { ButtonLink, Container, SectionHeading } from "@/components/ui";
-import { getAssets, getProfile, getTimeline, toSummary } from "@/lib/content";
+import { getAssets, getLibrarySlugs, getProfile, getTimeline, toSummary } from "@/lib/content";
 import { yearOf } from "@/lib/format";
 import { TYPE_STYLE } from "@/lib/type-style";
 
@@ -16,7 +17,9 @@ const ShowroomIcon = TYPE_STYLE["web-app"].icon;
 /**
  * 홈 = 랜딩 페이지. 처음 온 방문자가 1분 안에 알아야 할 것 (PHILOSOPHY §8):
  * 무엇을 만드는 곳인지 → 어떻게 쓰는지 → 대표 작품 → 원칙 → 함께 일하는 방식 → 최근 기록 → 자주 묻는 질문 → 다음 행동
- * 문구는 content/profile.yaml (landing·principles·process). 작품 수는 지금 빌드에 실린 것만 센다.
+ * 문구는 content/profile.yaml (landing·principles·process). 작품 수(공개 작품·다루는 작품)는 Library 와 같은 목록을 센다:
+ * 빌드에 실린 작품 파일 + 브라우저가 받은 Store·Showroom 공식 목록 (components/type-board.tsx).
+ * '기록' 개수와 '최근 기록'은 Life Log 페이지와 같은 목록이다: 빌드된 기록 + Store·Showroom 에만 올린 공식 앱·서비스 (components/life-log-timeline.tsx, ADR-0022).
  */
 export default function HomePage() {
   const profile = getProfile();
@@ -24,6 +27,7 @@ export default function HomePage() {
   const assets = getAssets();
   const summaries = assets.map(toSummary);
   const timeline = getTimeline();
+  const linked = getLibrarySlugs();
   const since = timeline.length ? yearOf(timeline[timeline.length - 1]!.date) : undefined;
 
   // 대표 작품: featured 먼저, 모자라면 최신 작품으로 3개까지 채운다
@@ -62,7 +66,7 @@ export default function HomePage() {
                 Library 둘러보기
                 <ArrowRight aria-hidden="true" className="size-4" />
               </ButtonLink>
-              {/* 회원이 함께 올리는 곳 (ADR-0012): Windows 앱(Store), 웹 서비스(Showroom) */}
+              {/* 회원이 함께 올리는 곳 (ADR-0012): 앱(Store, Windows·Android·Mac·Linux: ADR-0020), 웹 서비스(Showroom) */}
               <ButtonLink href="/store/" variant="secondary">
                 <Store aria-hidden="true" className="size-4" />
                 Store
@@ -71,18 +75,19 @@ export default function HomePage() {
                 <ShowroomIcon aria-hidden="true" className="size-4" />
                 Showroom
               </ButtonLink>
-              <ButtonLink href="/work/" variant="secondary">
-                함께 일하기
-              </ButtonLink>
             </div>
             <dl className="mt-12 flex flex-wrap gap-x-10 gap-y-4 text-sm">
               <div>
                 <dt className="text-fg-subtle">공개 작품</dt>
-                <dd className="mt-1 text-2xl font-bold tabular-nums text-fg">{assets.length}</dd>
+                <dd className="mt-1 text-2xl font-bold tabular-nums text-fg">
+                  <OfficialCount assets={summaries} />
+                </dd>
               </div>
               <div>
                 <dt className="text-fg-subtle">기록</dt>
-                <dd className="mt-1 text-2xl font-bold tabular-nums text-fg">{timeline.length}</dd>
+                <dd className="mt-1 text-2xl font-bold tabular-nums text-fg">
+                  <LifeLogCount items={timeline} linked={linked} />
+                </dd>
               </div>
               {since && (
                 <div>
@@ -153,7 +158,7 @@ export default function HomePage() {
               Life Log 전체 보기
             </ButtonLink>
           </div>
-          <Timeline items={timeline.slice(0, 4)} />
+          <LifeLogTimeline items={timeline} linked={linked} limit={4} />
         </Container>
       </section>
 

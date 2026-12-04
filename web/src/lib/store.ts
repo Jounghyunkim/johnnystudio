@@ -1,5 +1,5 @@
 /**
- * Store 클라이언트: 회원이 올린 Windows 앱 (/api/store/, ADR-0012). 클라이언트 컴포넌트에서만 쓴다 (fetch·XMLHttpRequest).
+ * Store 클라이언트: 회원이 올린 앱 (/api/store/, ADR-0012. 플랫폼별: Windows·Android·macOS·Linux, ADR-0020). 클라이언트 컴포넌트에서만 쓴다 (fetch·XMLHttpRequest).
  *
  * - Store 목록·상세는 빌드된 HTML 에 없다. 회원이 올리고 운영자가 승인하는 콘텐츠라서 빌드 없이 바뀌므로 브라우저에서 API 로 읽는다 (ADR-0012 의 예외).
  *   Library 도 공식 앱 목록(`?official=true`)을 여기서 읽어 맞춘다 (ADR-0015, lib/library.ts).
@@ -11,6 +11,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { type ApiError, type ApiResult, toApiError } from "./auth";
 import type { GalleryImage, ListingPage } from "./listing";
 import type { ListingApi, PageInput } from "./listing-draft";
+import { DEFAULT_PLATFORM, type StorePlatform } from "./store-platforms";
 import type { OfficialStoreApp } from "./types";
 
 export type AppStatus = "pending" | "published" | "rejected" | "hidden";
@@ -21,6 +22,8 @@ export type StoreLimits = { file_max_bytes: number; user_quota_bytes: number; da
 
 export type StoreMeta = {
   categories: Record<string, string>;
+  /** 플랫폼과 받는 형식 (ADR-0020). 예전 응답에는 없다 (화면은 lib/store-platforms.ts 를 쓴다) */
+  platforms?: Record<string, { label: string; extensions: string[] }>;
   report_reasons: Record<string, string>;
   limits: StoreLimits;
   chunk_bytes: number;
@@ -36,6 +39,9 @@ export type StoreCard = {
   code: string;
   /** 운영자 계정이 올린 앱 = JohnnyStudio 의 공식 앱 (ADR-0014). 예전 응답에는 없다 */
   official?: boolean;
+  /** 앱이 도는 곳 (ADR-0020). 예전 응답에는 없다 (Windows) */
+  platform?: StorePlatform;
+  platform_label?: string;
   name: string;
   summary: string;
   category: string;
@@ -46,6 +52,8 @@ export type StoreCard = {
   arch: string;
   size: number;
   updated_at: string | null;
+  /** 처음 공개한 때 (Life Log, ADR-0022). 예전 응답에는 없다 */
+  published_at?: string | null;
 };
 
 export type StoreRelease = {
@@ -60,10 +68,16 @@ export type StoreRelease = {
   file_type: string;
   arch: string;
   signed: boolean;
+  /** 서명 여부를 확인한 형식인가 (dmg·AppImage·tar 는 확인하지 않는다). 예전 응답에는 없다 (확인함) */
+  signed_known?: boolean;
   is_installer: boolean;
   inner_path: string;
   company_name: string;
   legal_copyright: string;
+  /** 패키지 이름 (Android applicationId · macOS 번들 ID · deb·rpm 패키지) */
+  bundle_id?: string;
+  /** 최소 환경 (예: Android 8.0 이상) */
+  min_os?: string;
   scan: { status: ScanStatus; engine: string; checked_at: string | null; detail?: string };
   created_at: string | null;
   // 올린 사람·운영자에게만
@@ -78,6 +92,9 @@ export type StoreApp = {
   code: string;
   /** 운영자 계정이 올린 앱 = JohnnyStudio 의 공식 앱 (ADR-0014) */
   official?: boolean;
+  /** 앱이 도는 곳 (ADR-0020). 예전 응답에는 없다 (Windows) */
+  platform?: StorePlatform;
+  platform_label?: string;
   name: string;
   summary: string;
   description: string;
@@ -119,6 +136,8 @@ export type StoreMe = {
 
 export type Analysis = {
   upload_id: string;
+  /** 분석한 플랫폼 (예전 응답에는 없다: Windows) */
+  platform?: StorePlatform;
   file_name: string;
   size: number;
   sha256: string;
@@ -126,6 +145,9 @@ export type Analysis = {
   file_type: string;
   arch: string;
   signed: boolean;
+  signed_known?: boolean;
+  bundle_id?: string;
+  min_os?: string;
   is_installer: boolean;
   inner_path: string;
   product_name: string;
@@ -165,8 +187,6 @@ export type AppInput = { name: string; summary: string; description: string; cat
 
 // ── 표시 ──
 
-export const ACCEPT = ".exe,.msi,.msix,.zip,.7z";
-
 export const ARCH_LABELS: Record<string, string> = {
   x64: "64비트 (x64)",
   x86: "32비트 (x86)",
@@ -174,8 +194,12 @@ export const ARCH_LABELS: Record<string, string> = {
   arm: "ARM (32비트)",
   anycpu: "모든 CPU (.NET)",
   neutral: "CPU 무관",
+  universal: "유니버설 (여러 CPU)",
   unknown: "알 수 없음",
 };
+
+/** 앱의 플랫폼 (예전 응답은 Windows) */
+export const platformOf = (app: { platform?: StorePlatform }): StorePlatform => app.platform ?? DEFAULT_PLATFORM;
 
 export const APP_STATUS_LABELS: Record<AppStatus, string> = { pending: "검토 대기", published: "공개", rejected: "반려", hidden: "숨김" };
 export const RELEASE_STATUS_LABELS: Record<ReleaseStatus, string> = { pending: "검토 대기", published: "공개", rejected: "반려" };
@@ -233,11 +257,11 @@ async function call<T>(method: Method, path: string, body?: unknown): Promise<Ap
 
 const enc = encodeURIComponent;
 
-/** 조각 하나 보내기. fetch 는 올리는 진행률을 알려 주지 않아서 XMLHttpRequest 를 쓴다 */
-function putChunk(uploadId: string, offset: number, part: Blob, onProgress: (loaded: number) => void): Promise<ApiResult<{ received: number }>> {
+/** 조각 하나 보내기 (url: …/uploads/<ID>?offset=<위치>). fetch 는 올리는 진행률을 알려 주지 않아서 XMLHttpRequest 를 쓴다. Story 영상 올리기도 쓴다 */
+export function putChunk(url: string, part: Blob, onProgress: (loaded: number) => void): Promise<ApiResult<{ received: number }>> {
   return new Promise((resolve) => {
     const xhr = new XMLHttpRequest();
-    xhr.open("PUT", `/api/store/uploads/${enc(uploadId)}?offset=${offset}`);
+    xhr.open("PUT", url);
     xhr.setRequestHeader("Content-Type", "application/octet-stream");
     xhr.setRequestHeader("Accept", "application/json");
     xhr.upload.onprogress = (e) => onProgress(e.loaded);
@@ -256,15 +280,15 @@ function putChunk(uploadId: string, offset: number, part: Blob, onProgress: (loa
   });
 }
 
-/** 파일 올리기 → 분석 결과. 실패하면 받던 파일을 지운다 */
-async function uploadFile(file: File, onProgress: (ratio: number) => void): Promise<ApiResult<Analysis>> {
-  const start = await call<{ id: string; chunk_bytes: number }>("POST", "uploads", { file_name: file.name, size: file.size });
+/** 파일 올리기 → 그 플랫폼의 형식으로 분석한 결과. 실패하면 받던 파일을 지운다 */
+async function uploadFile(file: File, platform: StorePlatform, onProgress: (ratio: number) => void): Promise<ApiResult<Analysis>> {
+  const start = await call<{ id: string; chunk_bytes: number }>("POST", "uploads", { file_name: file.name, size: file.size, platform });
   if (!start.ok) return start;
   const { id, chunk_bytes: chunk } = start.data;
   let offset = 0;
   while (offset < file.size) {
     const part = file.slice(offset, offset + chunk);
-    const r = await putChunk(id, offset, part, (loaded) => onProgress(file.size ? (offset + loaded) / file.size : 1));
+    const r = await putChunk(`/api/store/uploads/${enc(id)}?offset=${offset}`, part, (loaded) => onProgress(file.size ? (offset + loaded) / file.size : 1));
     if (!r.ok) {
       void call("DELETE", `uploads/${enc(id)}`);
       return r;
@@ -272,7 +296,7 @@ async function uploadFile(file: File, onProgress: (ratio: number) => void): Prom
     offset = r.data.received;
   }
   onProgress(1);
-  return call<Analysis>("POST", `uploads/${enc(id)}/complete`);
+  return call<Analysis>("POST", `uploads/${enc(id)}/complete?platform=${enc(platform)}`);
 }
 
 /** 아이콘 바꾸기: 그림(PNG·JPEG·WebP·ICO, 1MB)을 그대로 보낸다. 서버가 256px PNG 로 다시 그린다 */
@@ -295,7 +319,7 @@ async function uploadIcon(code: string, file: File): Promise<ApiResult<StoreApp>
 }
 
 /** 그림 원본을 그대로 보낸다 (아이콘·소개 그림). 서버가 자식 프로세스에서 다시 그린다 */
-export async function putImage<T>(url: string, file: File): Promise<ApiResult<T>> {
+export async function putImage<T>(url: string, file: Blob): Promise<ApiResult<T>> {
   let res: Response;
   try {
     res = await fetch(url, {
@@ -329,7 +353,7 @@ export const storeApi = {
   myApps: () => call<{ apps: StoreApp[] }>("GET", "me/apps"),
   upload: uploadFile,
   cancelUpload: (id: string) => call<undefined>("DELETE", `uploads/${enc(id)}`),
-  createApp: (body: AppInput & { upload_id: string; version: string; notes: string; arch: string }) => call<StoreApp>("POST", "apps", body),
+  createApp: (body: AppInput & { upload_id: string; platform: StorePlatform; version: string; notes: string; arch: string }) => call<StoreApp>("POST", "apps", body),
   addRelease: (code: string, body: { upload_id: string; version: string; notes: string; arch: string }) => call<StoreApp>("POST", `apps/${enc(code)}/releases`, body),
   editApp: (code: string, body: Partial<AppInput>) => call<StoreApp>("PATCH", `apps/${enc(code)}`, body),
   uploadIcon,
@@ -362,8 +386,10 @@ export function parseStoreQuery(search: string): StoreQuery {
   return { q: p.get("q") ?? "", category: p.get("category") ?? "", sort: p.get("sort") === "name" ? "name" : "new" };
 }
 
-export function toStoreSearch(q: StoreQuery): string {
+/** 목록 주소의 검색 조건. platform 은 API 를 부를 때만 붙인다 (화면 주소에서는 경로 /store/<플랫폼>/ 이다) */
+export function toStoreSearch(q: StoreQuery, platform?: StorePlatform): string {
   const p = new URLSearchParams();
+  if (platform) p.set("platform", platform);
   if (q.q.trim()) p.set("q", q.q.trim());
   if (q.category) p.set("category", q.category);
   if (q.sort !== "new") p.set("sort", q.sort);

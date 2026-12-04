@@ -1,7 +1,7 @@
 # 기능: 소개 자료 (Store·Showroom 게시물 꾸미기, AI 키트, Microsoft Store 공통 항목)
 
 > **상태**: 구현 완료 (개발 환경에서 확인, 운영 서버 설정 전). 결정: [ADR-0013](../../04_architecture/adr/0013-listing-kit.md) (제안됨)
-> **Last Updated**: 2026-11-26
+> **Last Updated**: 2026-11-30
 > **짝**: [Store](store.md) · [Showroom](showroom.md). 권한·검토·신고는 그 명세와 [ADR-0012](../../04_architecture/adr/0012-member-store.md) 를 따른다
 
 ## 왜 (문제와 목적)
@@ -13,7 +13,7 @@
 
 ## 항목 검토 (나열 → 판단)
 
-Store(Windows 앱)·Showroom(웹 서비스)이 같은 항목을 쓴다. 괄호는 Microsoft Store(Partner Center)의 같은 칸과 한도 (learn.microsoft.com Windows 앱 제출 문서, 2026-11-25 확인).
+Store(앱)·Showroom(웹 서비스)이 같은 항목을 쓴다. Store 앱이 Android·Mac·Linux 앱이면 Microsoft Store 칸(주소·분류·제출용 항목)은 편집 화면에서 숨기고, AI 프롬프트·양식에서도 뺀다. 캡처 방법(Android 는 `adb screencap`)과 필요한 환경 예시도 플랫폼을 따른다 (2026-11-30, [ADR-0020](../../04_architecture/adr/0020-store-platforms.md)). 괄호는 Microsoft Store(Partner Center)의 같은 칸과 한도 (learn.microsoft.com Windows 앱 제출 문서, 2026-11-25 확인).
 
 | 항목 | 넣음 | 한도 | Microsoft Store | 판단 |
 |---|---|---|---|---|
@@ -32,11 +32,11 @@ Store(Windows 앱)·Showroom(웹 서비스)이 같은 항목을 쓴다. 괄호�
 | 필요한 환경 · 권장 환경 | ✅ 새로 | 각 11개 × 200자 | 추가 시스템 요구 사항 (최소·권장) | |
 | 가격 | ✅ 새로 | 80자 | (가격은 Partner Center 에서 따로) | 글로만 |
 | 자주 묻는 질문 | ✅ 새로 | 8개, 질문 120자 · 답 600자 | — | |
-| 관련 링크 | ✅ 새로 | 5개, https | — | 호스트를 함께 보인다, UGC rel |
+| 관련 링크 | ✅ 새로 | 5개, http·https (도메인·공인 IP, 2026-11-28 [ADR-0019](../../04_architecture/adr/0019-showroom-http-and-public-ip.md)) | — | 호스트를 함께 보인다, UGC rel |
 | 개발자 | ✅ 새로 | 80자 | 개발자 (255자) | 설치 파일의 회사 이름으로 먼저 채운다 |
 | 저작권·상표 정보 | ✅ 새로 | 200자 | 저작권 및 상표 정보 (200자) | 설치 파일의 저작권 문구로 먼저 채운다 |
 | 라이선스 | ✅ 새로 | 200자 (한 줄) | 적용 가능한 라이선스 조항 (10,000자, 문서상 필수) | 사이트는 이름만, 전문은 제출할 때 |
-| 웹 사이트 · 지원 연락처 · 개인정보처리방침 | ✅ 새로 | https (지원은 이메일도) | 같은 칸 (개인정보를 다루면 개인정보처리방침 필수) | 공개된다 (개인정보처리방침에 적음) |
+| 웹 사이트 · 지원 연락처 · 개인정보처리방침 | ✅ 새로 | http·https (지원은 이메일도, ADR-0019) | 같은 칸 (개인정보를 다루면 개인정보처리방침 필수) | 공개된다 (개인정보처리방침에 적음) |
 | Microsoft Store 주소 | ✅ 새로 | `apps.microsoft.com/detail/<12자>` | (등록 뒤 받는 주소) | 상세에 'Microsoft Store에서 받기' (회원 앱도) |
 | 바뀐 점 (Store 버전) | ✅ 2000 → **1,500자** | 1,500자 | 이번 버전의 새로운 기능 (1,500자) | |
 | 영상(트레일러) | ❌ | | 트레일러 (mp4, 최대 15개) | 영상 파일을 받지 않는다. YouTube 주소는 관련 링크로 |

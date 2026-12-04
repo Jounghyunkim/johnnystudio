@@ -17,7 +17,9 @@ import {
   localDate,
   storeApi,
   useRemote,
+  platformOf,
 } from "@/lib/store";
+import { platformInfo } from "@/lib/store-platforms";
 
 import { listingEditHref } from "@/lib/listing";
 import { SERVICE_STATUS_LABELS, type ShowroomOverview, type ShowroomService, serviceHref, showroomApi } from "@/lib/showroom";
@@ -123,7 +125,7 @@ function PendingApp({ app, setAsk, onDelete }: { app: StoreApp; setAsk: (a: Ask)
             {app.status && <Pill tone={statusTone(app.status)}>{APP_STATUS_LABELS[app.status]}</Pill>}
           </h3>
           <p className="mt-1 break-all text-sm text-fg-subtle">
-            {app.publisher} ({app.owner?.email}) · {app.category_label} · {localDate(app.created_at, true)}
+            {app.publisher} ({app.owner?.email}) · {platformInfo(platformOf(app)).short} · {app.category_label} · {localDate(app.created_at, true)}
           </p>
           {app.summary && <p className="mt-2 text-sm text-fg-muted">{app.summary}</p>}
           {app.description && (
@@ -145,8 +147,10 @@ function PendingApp({ app, setAsk, onDelete }: { app: StoreApp; setAsk: (a: Ask)
             </p>
             {r.scan.detail && <p className="text-xs text-fg-subtle">{r.scan.detail}</p>}
             <p className="break-all text-xs text-fg-subtle">
-              {r.file_name} · {formatBytes(r.size)} · {r.file_type.toUpperCase()} · {ARCH_LABELS[r.arch] ?? r.arch} · {r.signed ? "서명 블록 있음" : "서명 없음"}
+              {r.file_name} · {formatBytes(r.size)} · {r.file_type.toUpperCase()} · {ARCH_LABELS[r.arch] ?? r.arch} ·{" "}
+              {r.signed_known === false ? "서명 확인 안 함" : r.signed ? "서명 블록 있음" : "서명 없음"}
               {r.company_name && ` · 개발사 ${r.company_name}`}
+              {r.bundle_id && ` · 패키지 ${r.bundle_id}`}
               {r.inner_path && ` · 압축 안 ${r.inner_path}`}
             </p>
             <p className="break-all font-mono text-xs text-fg-subtle">SHA-256 {r.sha256}</p>
@@ -253,7 +257,7 @@ function Overview({ data, setAsk, onDelete }: { data: AdminOverview; setAsk: (a:
   const heading = "text-xl font-bold tracking-tight text-fg";
   return (
     <div className="space-y-12">
-      <p className="text-sm font-semibold text-accent">Store (회원 Windows 앱)</p>
+      <p className="text-sm font-semibold text-accent">Store (회원 앱)</p>
       {!data.scanner && (
         <p role="status" className={cx(panelClass, "text-sm text-amber-300 light:text-amber-800")}>
           서버에 ClamAV(clamscan)가 없어 바이러스 검사를 하지 않습니다.

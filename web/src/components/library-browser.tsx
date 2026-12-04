@@ -1,23 +1,45 @@
 "use client";
 
 import { Search, X } from "lucide-react";
-import { useEffect, useId, useMemo } from "react";
+import { useId, useMemo } from "react";
 
+import { formatDate } from "@/lib/format";
 import { countByType, filterAssets, groupByType, type LibraryQuery, parseQuery, type TypeFilter, toSearch } from "@/lib/filter";
 import { TYPE_LABELS } from "@/lib/labels";
 import { ASSET_TYPES } from "@/lib/asset-types";
-import { OFFICIAL_SEARCH, mergeOfficial } from "@/lib/library";
-import { type ServiceCard, showroomApi } from "@/lib/showroom";
-import { type StoreCard, loadRemote, storeApi, useRemote } from "@/lib/store";
 import type { AssetSummary } from "@/lib/types";
 import { TYPE_STYLE } from "@/lib/type-style";
 import { useLocationSearch } from "@/lib/use-location-search";
 
 import { AssetGrid } from "./asset-card";
+import { DraftBadge, StatusBadge } from "./badges";
+import { SiteCard, SiteGrid, hostOf } from "./site-card";
+import { StarButton } from "./star-button";
 import { cx } from "./ui";
+import { useOfficialAssets } from "./use-official-assets";
 
-const STORE_KEY = "library:store";
-const SHOWROOM_KEY = "library:showroom";
+/** 웹 서비스: 사이트 화면을 크게 (2026-11-28 사용자 요청). 화면 그림은 Showroom 그림 모음의 첫 장 (lib/library.ts 의 mergeOfficial) */
+function WebServiceCard({ asset: a }: { asset: AssetSummary }) {
+  return (
+    <SiteCard
+      name={a.title}
+      href={a.href}
+      host={hostOf(a.quickAction?.href)}
+      summary={a.summary}
+      shot={a.cover ? { src: a.cover, alt: a.coverAlt ?? `${a.title} 화면` } : undefined}
+      icon={a.icon}
+      meta={
+        <>
+          <StatusBadge status={a.status} />
+          {a.draft && <DraftBadge />}
+          {a.date && <span className="tabular-nums">{formatDate(a.date)}</span>}
+        </>
+      }
+      open={a.quickAction && { href: a.quickAction.href, label: a.quickAction.label, ugc: false }}
+      actions={a.bookmark && <StarButton slug={a.bookmark} title={a.title} />}
+    />
+  );
+}
 
 /**
  * Library 검색·필터. 빌드된 HTML 에는 작품 파일의 카드가 모두 들어 있고(검색엔진·JS 꺼진 환경), 브라우저에서 거른다.
@@ -27,18 +49,8 @@ const SHOWROOM_KEY = "library:showroom";
 export function LibraryBrowser({ assets: built }: { assets: AssetSummary[] }) {
   const [search, setSearch] = useLocationSearch();
   const query = useMemo(() => parseQuery(search), [search]);
-  const storeList = useRemote<{ apps: StoreCard[] }>(STORE_KEY);
-  const showroomList = useRemote<{ services: ServiceCard[] }>(SHOWROOM_KEY);
-
-  useEffect(() => {
-    void loadRemote(STORE_KEY, () => storeApi.list(OFFICIAL_SEARCH));
-    void loadRemote(SHOWROOM_KEY, () => showroomApi.list(OFFICIAL_SEARCH));
-  }, []);
-
-  // 받지 못한 쪽(불러오는 중·오류)은 작품 파일의 카드를 그대로 쓴다
-  const apps = storeList?.status === "ready" ? storeList.data.apps : null;
-  const services = showroomList?.status === "ready" ? showroomList.data.services : null;
-  const assets = useMemo(() => mergeOfficial(built, apps, services), [built, apps, services]);
+  // 공식 목록에 맞춘 카드. 받지 못한 쪽(불러오는 중·오류)은 작품 파일의 카드를 그대로 쓴다 (홈의 개수도 같은 훅)
+  const assets = useOfficialAssets(built);
   const results = useMemo(() => filterAssets(assets, query), [assets, query]);
   const groups = useMemo(() => groupByType(results), [results]);
   const counts = useMemo(() => countByType(assets, query.q), [assets, query.q]);
@@ -128,7 +140,17 @@ export function LibraryBrowser({ assets: built }: { assets: AssetSummary[] }) {
                   {TYPE_LABELS[g.type]}
                   <span className="text-sm font-normal tabular-nums text-fg-subtle">{g.assets.length}</span>
                 </h2>
-                <AssetGrid assets={g.assets} columns={4} />
+                {g.type === "web-app" ? (
+                  <SiteGrid>
+                    {g.assets.map((a) => (
+                      <li key={a.slug}>
+                        <WebServiceCard asset={a} />
+                      </li>
+                    ))}
+                  </SiteGrid>
+                ) : (
+                  <AssetGrid assets={g.assets} columns={4} />
+                )}
               </section>
             );
           })}

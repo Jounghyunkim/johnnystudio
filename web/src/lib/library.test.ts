@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import { assetHref } from "./hrefs";
-import { mergeOfficial, serviceCardSummary, storeCardSummary } from "./library";
+import { mergeOfficial, serviceCardSummary, storeCardSummary, videoCardSummary } from "./library";
 import type { ServiceCard } from "./showroom";
 import type { StoreCard } from "./store";
+import type { StoryVideo } from "./story-video";
 import type { AssetSummary } from "./types";
 
 const card = (over: Partial<AssetSummary>): AssetSummary => ({
@@ -96,6 +97,22 @@ describe("mergeOfficial: Library 를 Store·Showroom 의 공식 목록에 맞춘
   });
 });
 
+describe("웹 서비스 카드의 큰 화면 그림 (2026-11-28)", () => {
+  const cover = { id: "0daa6d9ea1cbb752", caption: "홈 화면", width: 1600, height: 900 };
+  it("Showroom 그림 모음의 첫 장을 cover 로, 그림 설명을 대체 글로", () => {
+    const [web] = mergeOfficial([linkedSvc], null, [service({ cover })]);
+    expect(web?.cover).toBe("/api/showroom/services/Xy98Zw76/gallery/0daa6d9ea1cbb752");
+    expect(web?.coverAlt).toBe("홈 화면");
+    expect(serviceCardSummary(service({ cover })).cover).toBe(web?.cover);
+  });
+  it("그림 모음이 없으면 예전 화면 그림, 그것도 없으면 작품 파일의 cover 그대로", () => {
+    expect(serviceCardSummary(service({ has_screenshot: true })).cover).toBe("/api/showroom/services/Xy98Zw76/screenshot?v=2026-11-21T03%3A00%3A00%2B00%3A00");
+    const [kept] = mergeOfficial([{ ...linkedSvc, cover: "/media/web/cover.png" }], null, [service({ cover: null })]);
+    expect(kept?.cover).toBe("/media/web/cover.png");
+    expect(serviceCardSummary(service({})).cover).toBeUndefined();
+  });
+});
+
 describe("Store·Showroom 에만 있는 공식 카드", () => {
   it("Store 앱: 데스크톱 앱, 아이콘은 API, 날짜는 마지막 공개 버전", () => {
     expect(storeCardSummary(app({}))).toMatchObject({
@@ -108,7 +125,63 @@ describe("Store·Showroom 에만 있는 공식 카드", () => {
     expect(storeCardSummary(app({ has_icon: false })).icon).toBeUndefined();
   });
 
+  it("Store 의 Android 앱은 안드로이드 앱 칸, macOS·Linux 앱은 데스크톱 앱 칸 (ADR-0020)", () => {
+    expect(storeCardSummary(app({ platform: "android" })).type).toBe("android-app");
+    expect(storeCardSummary(app({ platform: "macos" })).type).toBe("desktop-app");
+    expect(storeCardSummary(app({ platform: "linux" })).type).toBe("desktop-app");
+  });
+
   it("Showroom 서비스: 웹 서비스, 카드에서 바로 실행, 즐겨찾기 없음", () => {
     expect(serviceCardSummary(service({}))).toMatchObject({ type: "web-app", bookmark: null, quickAction: { label: "실행", href: "https://svc.example/" }, icon: undefined });
+  });
+});
+
+describe("Library 에 Story 영상도 보인다 (ADR-0026, 2026-12-04 사용자 요청)", () => {
+  const video = (over: Partial<StoryVideo>): StoryVideo => ({
+    code: "nCDUQQTn",
+    source: "youtube",
+    youtube_id: "abcdefghijk",
+    format: null,
+    title: "JohnnoBot rev1.0",
+    description: "**굵게** 쓴 설명",
+    date: "2012-05-01",
+    duration: 95,
+    has_thumbnail: false,
+    created_at: "2026-11-30T22:00:00+00:00",
+    updated_at: "2026-11-30T22:03:54+00:00",
+    published_at: "2026-11-30T22:03:54+00:00",
+    ...over,
+  });
+
+  it("공개한 영상은 '영상' 카드로 들어가고 영상 보기 화면으로 간다. 그림은 썸네일, 소개는 설명의 글자만", () => {
+    expect(videoCardSummary(video({}))).toEqual({
+      slug: "video:nCDUQQTn",
+      href: "/story/video/watch/?v=nCDUQQTn",
+      bookmark: null,
+      title: "JohnnoBot rev1.0",
+      type: "video",
+      summary: "굵게 쓴 설명",
+      status: "live",
+      date: "2012-05-01",
+      tags: [],
+      cover: "https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg",
+      coverAlt: "JohnnoBot rev1.0 썸네일",
+      featured: false,
+      draft: false,
+    });
+    // 올린 썸네일이 있으면 그 그림, 파일 영상에 썸네일이 없으면 그림 없이 (유형 아이콘)
+    expect(videoCardSummary(video({ has_thumbnail: true })).cover).toMatch(/^\/api\/story\/videos\/nCDUQQTn\/thumbnail\?v=/);
+    expect(videoCardSummary(video({ source: "file", youtube_id: null, format: "mp4" })).cover).toBeUndefined();
+  });
+
+  it("작품 카드 뒤에 더한다. 운영자에게 오는 비공개 영상은 빼고, 목록을 받지 못하면(null) 더하지 않는다", () => {
+    const merged = mergeOfficial([plain], null, null, [video({}), video({ code: "Hidden11", published: false }), video({ code: "Shown222", published: true })]);
+    expect(merged.map((x) => [x.slug, x.type])).toEqual([
+      ["video", "video"],
+      ["video:nCDUQQTn", "video"],
+      ["video:Shown222", "video"],
+    ]);
+    expect(mergeOfficial([plain], null, null, null)).toEqual([plain]);
+    expect(mergeOfficial([plain], null, null)).toEqual([plain]);
   });
 });

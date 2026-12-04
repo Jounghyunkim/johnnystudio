@@ -116,7 +116,7 @@ def _url(raw: str) -> str:
         raise api_error(
             status.HTTP_400_BAD_REQUEST,
             "invalid_url",
-            "서비스 주소는 https:// 로 시작하는 도메인 주소여야 합니다 (IP 주소·localhost·아이디 포함 주소는 받지 않습니다).",
+            "서비스 주소는 http:// 나 https:// 로 시작하는 도메인 또는 공인 IP 주소여야 합니다 (localhost, 집 안·사내 IP 주소, 아이디 포함 주소는 받지 않습니다).",
         )
     return url
 

@@ -15,6 +15,24 @@ function subscribe(onChange: () => void): () => void {
   };
 }
 
+function subscribeHash(onChange: () => void): () => void {
+  window.addEventListener("hashchange", onChange);
+  const off = subscribe(onChange);
+  return () => {
+    window.removeEventListener("hashchange", onChange);
+    off();
+  };
+}
+
+/** 주소의 #조각(# 은 뺀다). 빌드된 HTML 과 처음 그릴 때는 "" 다. `<a href="#…">` 를 누르면 hashchange 로 바뀐다 */
+export function useLocationHash(): string {
+  return useSyncExternalStore(
+    subscribeHash,
+    () => window.location.hash.slice(1),
+    () => "",
+  );
+}
+
 export function useLocationSearch(): [string, (search: string) => void] {
   const search = useSyncExternalStore(
     subscribe,

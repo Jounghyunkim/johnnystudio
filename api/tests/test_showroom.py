@@ -68,6 +68,7 @@ def test_submit_review_publish(people: Accounts) -> None:
     guest = people.use(None)
     cards = guest.get("/api/showroom/services").json()["services"]
     assert [c["code"] for c in cards] == [code] and cards[0]["publisher"] == "개발자 김"
+    assert cards[0]["cover"] is None and cards[0]["has_screenshot"] is False  # 그림이 없으면 카드는 아이콘으로
     detail = guest.get(f"/api/showroom/services/{code}").json()
     assert detail["description"] == "첫 줄\n\n둘째 문단" and "status" not in detail and "owner" not in detail
 
@@ -85,6 +86,7 @@ def test_official_filter_lists_only_admin_services(people: Accounts) -> None:
     assert len(guest.get("/api/showroom/services").json()["services"]) == 2
     official = guest.get("/api/showroom/services?official=true").json()["services"]
     assert [(s["code"], s["official"]) for s in official] == [(mine["code"], True)]
+    assert official[0]["published_at"]  # Life Log 가 공개한 날에 둔다 (ADR-0022)
 
 
 @pytest.mark.parametrize(
@@ -92,11 +94,23 @@ def test_official_filter_lists_only_admin_services(people: Accounts) -> None:
     [
         ("https://notes.example.com", True),
         ("  https://Notes.Example.com:8443/a?b=1#frag  ", True),
-        ("http://notes.example.com", False),
+        ("http://notes.example.com", True),  # 2026-11-28 부터 http 도 받는다 (ADR-0019)
+        ("http://124.62.127.119:3300/", True),  # 공인 IP 주소도 받는다
+        ("https://[2606:4700:4700::1111]/", True),
         ("javascript:alert(1)", False),
         ("https://user:pw@notes.example.com", False),
         ("https://127.0.0.1/", False),
         ("https://[::1]/", False),
+        ("http://192.168.0.1/", False),  # 집 안·사내 주소는 방문자의 공유기를 가리킨다
+        ("http://10.0.0.5:8080/", False),
+        ("http://169.254.169.254/", False),
+        ("http://100.64.0.1/", False),
+        ("http://0.0.0.0/", False),
+        ("http://224.0.0.1/", False),
+        ("http://127.1/", False),  # IP 의 다른 표기
+        ("http://0x7f.0.0.1/", False),
+        ("http://2130706433/", False),
+        ("http://1.2.3/", False),
         ("https://localhost/", False),
         ("https://intranet/", False),
         ("https://exa mple.com", False),
@@ -107,6 +121,8 @@ def test_url_rules(url: str, ok: bool) -> None:
     assert (service.clean_url(url) is not None) is ok
     if url.strip().startswith("https://Notes"):
         assert service.clean_url(url) == "https://notes.example.com:8443/a?b=1"  # 소문자 호스트, # 뒤는 버린다
+    assert service.clean_url("HTTP://Notes.Example.com") == "http://notes.example.com/"  # 스킴도 소문자, 경로가 없으면 /
+    assert service.clean_url("http://124.62.127.119:3300") == "http://124.62.127.119:3300/"
 
 
 def test_changing_url_after_approval_needs_review_again(people: Accounts) -> None:
@@ -117,7 +133,7 @@ def test_changing_url_after_approval_needs_review_again(people: Accounts) -> Non
     dev = people.use("dev@example.com")
     # 글만 고치면 공개 그대로
     assert dev.patch(f"/api/showroom/services/{code}", json={"summary": "새 소개", "category": "ai"}).json()["status"] == "published"
-    assert dev.patch(f"/api/showroom/services/{code}", json={"url": "http://evil.example"}).status_code == 400
+    assert dev.patch(f"/api/showroom/services/{code}", json={"url": "http://192.168.0.1/"}).status_code == 400
     r = dev.patch(f"/api/showroom/services/{code}", json={"url": "https://other.example.org/"}).json()
     assert r["status"] == "pending" and "다시 검토" in r["status_reason"]
     assert people.use(None).get(f"/api/showroom/services/{code}").status_code == 404
@@ -206,7 +222,7 @@ def test_admin_can_edit_and_delete_member_services(people: Accounts, store_setti
     assert body["name"] == "고친 이름" and body["url"] == "https://fixed.example.org/" and body["status"] == "published"
     assert body["owner"]["email"] == "dev@example.com"
     assert any("운영자가 서비스 정보를 고침" in m for m in caplog.messages)
-    assert people.use(ADMIN).patch(f"/api/showroom/services/{code}", json={"url": "http://evil.example"}).status_code == 400  # 같은 검사를 거친다
+    assert people.use(ADMIN).patch(f"/api/showroom/services/{code}", json={"url": "http://localhost/"}).status_code == 400  # 같은 검사를 거친다
     assert people.use(None).get(f"/api/showroom/services/{code}").json()["url"] == "https://fixed.example.org/"
 
     # 아이콘·소개 자료도 고친다

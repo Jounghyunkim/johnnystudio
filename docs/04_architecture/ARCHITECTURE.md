@@ -1,6 +1,6 @@
 # 아키텍처
 
-> **Last Updated**: 2026-11-28
+> **Last Updated**: 2026-12-05
 > 결정 배경: [ADR-0004](adr/0004-nextjs-static-export.md) (Next.js 정적 내보내기), [ADR-0005](adr/0005-file-based-content.md) (파일 콘텐츠),
 > [ADR-0002](adr/0002-deploy-home-server-nginx.md) · [ADR-0006](adr/0006-cloudflare-tunnel.md) (배포·공개), [ADR-0007](adr/0007-magic-link-auth-api.md) (회원 API·해시 CSP),
 > [ADR-0008](adr/0008-password-login.md) (비밀번호 로그인), [ADR-0009](adr/0009-local-portfolio-manager.md) · [ADR-0010](adr/0010-admin-on-public-dev-server.md) (작품 관리),
@@ -32,7 +32,7 @@
 ```
 
 - 공개 페이지는 모두 미리 만든 정적 파일이다. 서버에서 도는 코드는 회원·Store API(`/api/`) 하나뿐이다.
-- Store 의 회원 앱은 빌드된 HTML 에 없다. `/store/` 페이지(정적 셸)가 브라우저에서 `/api/store/` 를 읽는다. 함께 보이는 Library 의 Windows 앱('공식')은 빌드 때 `content/` 에서 넣는다 (§4-1).
+- Store 의 회원 앱은 빌드된 HTML 에 없다. `/store/` 페이지(정적 셸)가 브라우저에서 `/api/store/` 를 읽는다. 함께 보이는 Library 의 앱('공식')은 빌드 때 `content/` 에서 넣는다 (§4-1).
 - 같은 nginx 의 Arkurator 백엔드(80/443 → 127.0.0.1:8000)와 포트·DB 가 분리되어 있다.
 
 ## 2. 저장소 구조
@@ -42,16 +42,17 @@ JohnnyStudio/
 ├── web/                    Next.js 앱 (프론트엔드)
 │   ├── src/app/            페이지 (App Router): /, library, library/[slug], log, about, work, studio,
 │   │                       login, login/verify, account, privacy, not-found, admin(page.dev.tsx: 개발 서버 전용)
-│   ├── src/components/     화면 조각. viewers/ 는 유형별 뷰어, auth/ 는 로그인·계정, admin/ 은 작품 관리 화면, store/ 는 회원 Store
+│   ├── src/components/     화면 조각. viewers/ 는 유형별 뷰어, auth/ 는 로그인·계정, admin/ 은 작품 관리 화면, store/ 는 회원 Store, story/ 는 Story 영상·글
 │   ├── src/lib/            schema(콘텐츠 형식) · content(읽기·검증, 서버 전용) · auth(회원 API 클라이언트) · store(Store 클라이언트) · filter · bookmarks …
 │   │                       admin/ (작품 관리: 파일 읽기·쓰기·검사·HTTP 서버·화면 클라이언트)
 │   ├── scripts/            inject-csp.mjs (빌드 뒤 페이지마다 CSP 해시 <meta>), admin/ (관리 CLI·서버 진입점, TS 해석 훅)
 │   ├── public/             robots.txt, media/<slug>/ 이미지
 │   └── out/                빌드 결과 (git 에 넣지 않음)
 ├── api/                    회원·Store API (FastAPI, Python 3.14, uv)
-│   ├── app/                main(앱·CSRF 검사) · auth(엔드포인트) · db(테이블) · security · mailer · config
+│   ├── app/                main(앱·CSRF 검사) · auth(엔드포인트) · db(테이블) · security · mailer · config · lifelog(Life Log 의 부모 노드, ADR-0025)
 │   │   ├── store/          Store: models · router · service · analyze(설치 파일 분석·그림 다시 그리기, 자식 프로세스) · scan(ClamAV) · files
-│   │   └── showroom/       Showroom: models · router · service (회원 웹 서비스 소개, 올리는 회원·약관은 Store 와 공유)
+│   │   ├── showroom/       Showroom: models · router · service (회원 웹 서비스 소개, 올리는 회원·약관은 Store 와 공유)
+│   │   └── story/          Story 영상: models · router · service · youtube (운영자가 올린 영상 파일·YouTube, ADR-0021. YouTube 정보 읽기, ADR-0023) · posts (손글씨 서체·글, ADR-0024)
 │   └── tests/              pytest (SQLite 기본, JOHNNYSTUDIO_TEST_DATABASE_URL 로 PostgreSQL)
 ├── content/                콘텐츠 원본: assets/*.md, lifelog.yaml, profile.yaml, pages/*.md
 ├── deploy/                 deploy.sh · rollback.sh · nginx/ · cloudflared/ · systemd/ · api.env.example
@@ -65,17 +66,19 @@ JohnnyStudio/
 - **서버 컴포넌트가 기본**이다. 빌드할 때 `content/` 를 읽어 HTML 을 만든다. 모든 작품 카드가 HTML 에 들어 있다.
 - **클라이언트 컴포넌트는 상호작용에만** 쓴다.
 - **예외: Store** (ADR-0012). 회원이 올리고 운영자가 승인하는 앱은 빌드 없이 바뀌므로, `/store/…` 는 정적 셸이고 내용은 브라우저에서 `/api/store/` 로 읽는다. 회원이 쓴 글은 글자로만 그린다.
+  **Story 영상**도 같은 예외다 (ADR-0021): `/story/video/…` 는 정적 셸이고 영상 목록·상세는 `/api/story/` 에서 읽는다. 설명은 `SafeMarkdown` 으로만 그린다.
+  **Story 글**도 같은 예외다 (ADR-0024): `/story/article/…` 는 정적 셸이고 글 목록·본문은 `/api/story/posts` 에서 읽는다. 본문은 글자로만 그리고, 글꼴은 브라우저가 `FontFace` 로 등록한다.
 
   | 컴포넌트 | 하는 일 |
   |---|---|
-  | `nav-links` | 현재 메뉴 표시, Story ▾ 펼침(`<details>`, 바깥 누르기·Esc 로 닫기), 모바일 메뉴 닫기 |
+  | `nav-links` | 현재 메뉴 표시, Store ▾ 펼침(`<details>`, 바깥 누르기·Esc 로 닫기), 모바일 메뉴 닫기. Library 는 펼치지 않는 링크다 (ADR-0027) |
   | `story-tabs` | Story 아래 페이지의 탭 줄: 좁은 화면에서 지금 탭을 가운데로 옮긴다 (탭·지금 탭 표시는 빌드된 HTML 에 있다. 머리글은 서버 컴포넌트 `story-header`) |
   | `library-browser` | 검색·유형 필터·정렬 (주소의 `?q=&type=&sort=`) |
   | `star-button` · `studio-link` · `studio-view` | 즐겨찾기 (`lib/bookmarks.ts`: 회원은 `/api/account/bookmarks`, 비회원은 localStorage, ADR-0017) |
   | `youtube-lite` | 누를 때 iframe 로드 |
   | `photo-gallery` | `<dialog>` 확대 보기, 화살표 키 |
   | `copy-button` | 체크섬 복사 |
-  | `account-link` · `auth/*` | 로그인 상태 표시(헤더 계정 버튼의 표시 이름: 로그인한 회원만 `/api/store/me` 를 한 번 읽는다, `lib/store.ts` 의 `useStoreMe`. 로그인한 사람이 바뀌면 이전 값을 지운다), 비밀번호 로그인, 메일 링크 요청·확인, 비밀번호 설정, 계정·탈퇴 (`/api/` 호출) |
+  | `account-link` · `auth/*` | 로그인 상태 표시(헤더 계정 버튼의 표시 이름: 로그인한 회원만 `/api/store/me` 를 한 번 읽는다, `lib/store.ts` 의 `useStoreMe`. 로그인한 사람이 바뀌면 이전 값을 지운다), 비밀번호 로그인, 메일 링크 요청·확인, 비밀번호 설정, 계정·로그아웃 (`/api/` 호출). 비밀번호 바꾸기·탈퇴 카드는 `settings/account-panel` (설정 › 계정 설정, 2026-11-28) |
   | `auth/login-form` + `lib/remember-email` | 아이디(이메일) 기억하기 (localStorage, 로그인 성공 때만 저장·삭제, 탈퇴하면 삭제) |
   | `theme-toggle` + `lib/theme` | 테마 바꾸기 (헤더 버튼·휴대폰 메뉴·바닥글). 처음 값은 `<head>` 인라인 스크립트(`lib/theme-script.ts`)가 그리기 전에 붙인다 |
 
@@ -120,16 +123,26 @@ JohnnyStudio/
 
 ## 4-1. Store (회원 앱, ADR-0012)
 
-- 회원이 Windows 파일을 8MB 조각으로 올린다 → API 가 확장자·내용 일치를 보고, 자식 프로세스에서 분석(이름·버전·아키텍처·서명 블록·아이콘) → 회원이 양식을 채워 **검토 요청**
+- 회원이 플랫폼(Windows·Android·macOS·Linux, ADR-0020)을 고르고 그 형식의 파일을 8MB 조각으로 올린다 → API 가 확장자·내용 일치를 보고, 자식 프로세스에서 그 플랫폼의 형식으로 분석(이름·버전·아키텍처·서명 블록·아이콘·패키지 이름·최소 환경) → 회원이 양식을 채워 **검토 요청**. 앱 하나는 플랫폼 하나다 (`store_app_platforms`, 기록이 없으면 Windows)
 - 응답 뒤에 ClamAV(`clamscan`) 검사가 돈다. 탐지되면 반려하고 파일을 지운다
 - 운영자(`JOHNNYSTUDIO_STORE_ADMINS`)가 `/store/manage/` 에서 승인해야 공개된다. 운영은 '탐지 없음'이어야 승인할 수 있다
 - 내려받기: API 가 공개 여부를 확인하고 `X-Accel-Redirect` 로 nginx 에 넘긴다. 파일 이름은 무작위 키, 응답은 `attachment`·`octet-stream`·`nosniff`·`CSP: sandbox`
 - 데이터: `store_*` 테이블 5개 + `/opt/johnnystudio/store/{uploads,files,icons}`. 회원이 탈퇴하면 그 회원의 앱·파일을 지운다
-- 목록에는 Library 의 공개된 Windows 앱도 '공식'으로 함께 나온다 (`getOfficialStoreApps()` → 빌드된 HTML). Store DB 에 사본을 두지 않는다
+- 메뉴는 **Store ▾**(전체 앱 · Windows 앱 · Android 앱 · Mac 앱 · Linux 앱, `/store/<플랫폼>/` 은 `?platform=` 으로 거른 같은 목록)
+- 목록에는 Library 의 공개된 앱(데스크톱 앱·APK 가 있는 안드로이드 앱)도 '공식'으로 함께 나온다 (`getOfficialStoreApps()` → 빌드된 HTML). Store DB 에 사본을 두지 않는다
 - 자세한 것: [Store 기능 명세](../02_planning/features/store.md), 설치: [deploy/README.md §3-7](../../deploy/README.md)
 
+**Story 영상** (운영자, [ADR-0021](adr/0021-story-videos-in-api.md)): 운영자가 `/story/video/` 에서 영상 파일(.mp4 .m4v .mov .webm, 2GB)을 올리거나 YouTube 주소를 넣고 설명을 쓴다. 빌드 없이 바뀌므로 Store 처럼 브라우저가 `/api/story/` 에서 읽는다.
+업로드는 Store 와 같은 8MB 조각, 다 받으면 앞 64바이트로 형식 확인·MP4 길이. 영상 파일은 API 가 공개 여부를 본 뒤 `X-Accel-Redirect: /_story_videos/` 로 nginx 가 보낸다 (Range 도 nginx).
+YouTube 는 ID 만 저장한다. 운영자가 주소를 넣으면 `POST /api/story/youtube` 가 YouTube 영상 페이지·oEmbed(영상 ID 로 만든 주소만)에서 제목·설명·게시일·길이를 읽어 양식을 채우고, 웹(`lib/story-youtube.ts`)이 설명을 소개·목차·링크·영상 정보로 정리한다 (저장은 운영자가 누를 때만, [ADR-0023](adr/0023-youtube-autofill.md)). 썸네일은 자식 프로세스가 다시 그린 WebP. 테이블 `story_*` 2개, 파일은 `/opt/johnnystudio/story/{uploads,videos,thumbs,tmp}`. 자세한 것: [기능 명세](../02_planning/features/story-video.md)
+
+**Story 글** (운영자, [ADR-0024](adr/0024-story-posts-handwriting-font.md)): 운영자가 손글씨로 만든 글꼴 파일(.ttf .otf .woff2, 8MB)을 `/story/article/handwriting/` 에서 서체로 올리고, `/story/article/new/` 에서 글(글자만, 3,000자)을 쓴다.
+글은 글자 그대로 DB 에 있고, 보는 사람의 브라우저가 글꼴 파일을 받아 `FontFace` 로 등록해 그린다 (글꼴 이름은 정해 둔 자리 4개, 인라인 스타일 없음, CSP 그대로). **서버는 그림을 만들지 않고 글꼴을 풀지 않는다** (앞 4바이트로 형식만 확인).
+글자 범위(cmap)는 운영자의 브라우저가 읽어 서체에 없는 글자를 알린다. 종이(무지·줄노트·편지지)와 글자 흔들림은 CSS 클래스, '이미지로 저장'(PNG)은 브라우저 캔버스다. 글꼴 파일은 공개 글이 쓰는 서체만 누구에게나 준다.
+테이블 `story_fonts`·`story_posts`, 파일은 `/opt/johnnystudio/story/fonts`. nginx·systemd·`api.env` 는 바뀌지 않는다. 자세한 것: [기능 명세](../02_planning/features/story-article.md)
+
 **Showroom** (회원 웹 서비스, ADR-0012 결정 12): Store 와 같은 원칙(운영자 승인 뒤 공개)으로 이름·https 주소·설명·그림을 받는다. 파일은 받지 않는다.
-승인 뒤 주소를 바꾸면 다시 검토 대기. 바깥 링크는 `rel="noopener noreferrer nofollow ugc"`. 테이블 `showroom_*` 2개, 그림은 `/opt/johnnystudio/store/showroom/`. 자세한 것: [Showroom 기능 명세](../02_planning/features/showroom.md)
+승인 뒤 주소를 바꾸면 다시 검토 대기. 바깥 링크는 `rel="noopener noreferrer nofollow ugc"`. 목록 응답에는 카드에 크게 보일 그림 모음의 첫 장(`cover`)이 들어 있다 (2026-11-28). 테이블 `showroom_*` 2개, 그림은 `/opt/johnnystudio/store/showroom/`. 자세한 것: [Showroom 기능 명세](../02_planning/features/showroom.md)
 
 ## 5. 콘텐츠 파이프라인
 

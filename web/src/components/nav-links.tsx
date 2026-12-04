@@ -5,11 +5,11 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { type MouseEvent, useEffect, useRef } from "react";
 
-import { isActive, isGroup, isGroupActive, mainNav, NAV_MEMBER, type NavGroup, type NavItem } from "@/lib/nav";
+import { isGroup, isGroupActive, isItemActive, mainNav, NAV_MEMBER, type NavEntry, type NavGroup, type NavItem } from "@/lib/nav";
 
 import { cx } from "./ui";
 
-/** 메뉴(<details>: Story ▾, 모바일 메뉴)에 들어 있으면 이동할 때 메뉴를 닫는다 */
+/** 메뉴(<details>: Store ▾, 모바일 메뉴)에 들어 있으면 이동할 때 메뉴를 닫는다 */
 function closeMenu(e: MouseEvent<HTMLAnchorElement>) {
   e.currentTarget.closest("details")?.removeAttribute("open");
 }
@@ -21,7 +21,8 @@ const itemClass = (active: boolean, vertical: boolean) =>
     vertical && "rounded-lg",
   );
 
-function Item({ item, pathname, vertical }: { item: NavItem; pathname: string; vertical: boolean }) {
+/** active: 켜짐을 밖에서 정할 때 (펼치지 않는 묶음 Library 는 /story/… 에서도 켜진다). 없으면 항목의 주소로 정한다 */
+function Item({ item, pathname, vertical, active: forced }: { item: NavItem; pathname: string; vertical: boolean; active?: boolean }) {
   if (item.external) {
     return (
       <li>
@@ -33,10 +34,12 @@ function Item({ item, pathname, vertical }: { item: NavItem; pathname: string; v
       </li>
     );
   }
-  const active = isActive(pathname, item.href);
+  const active = forced ?? isItemActive(pathname, item);
+  // 묶음 아래의 다른 페이지(/story/video/ 등)에서 켜진 것이면 '이 페이지'가 아니라 '이 묶음 안'이다
+  const here = isItemActive(pathname, item);
   return (
     <li>
-      <Link href={item.href} onClick={closeMenu} aria-current={active ? "page" : undefined} className={itemClass(active, vertical)}>
+      <Link href={item.href} onClick={closeMenu} aria-current={active ? (here ? "page" : "true") : undefined} className={itemClass(active, vertical)}>
         {item.label}
       </Link>
     </li>
@@ -44,8 +47,8 @@ function Item({ item, pathname, vertical }: { item: NavItem; pathname: string; v
 }
 
 /**
- * 넓은 화면의 묶음 메뉴 (Story ▾). <details> 라서 JS 없이도 열린다.
- * 바깥을 누르거나 포커스가 밖으로 나가거나 Esc 를 누르면 닫는다 (Esc 는 'Story' 로 포커스를 돌린다)
+ * 넓은 화면의 묶음 메뉴 (Store ▾). <details> 라서 JS 없이도 열린다.
+ * 바깥을 누르거나 포커스가 밖으로 나가거나 Esc 를 누르면 닫는다 (Esc 는 묶음 이름으로 포커스를 돌린다)
  */
 function Dropdown({ group, pathname }: { group: NavGroup; pathname: string }) {
   const ref = useRef<HTMLDetailsElement>(null);
@@ -107,22 +110,23 @@ function Group({ group, pathname }: { group: NavGroup; pathname: string }) {
   );
 }
 
-/** 주 메뉴: Story ▾ · Work with me · About | Store · Showroom. blog: Story ▾ 의 Blog 주소 (profile.yaml) */
+/** 메뉴 칸 하나: 묶음이면 넓은 화면은 펼침 메뉴, 휴대폰 메뉴는 들여 늘어놓기. 펼치지 않는 묶음(Library)은 묶음 주소로 바로 가는 칸 하나 */
+function Entry({ entry, pathname, vertical }: { entry: NavEntry; pathname: string; vertical: boolean }) {
+  if (!isGroup(entry)) return <Item item={entry} pathname={pathname} vertical={vertical} />;
+  if (entry.direct) {
+    return <Item item={{ href: entry.href, label: entry.label }} pathname={pathname} vertical={vertical} active={isGroupActive(pathname, entry)} />;
+  }
+  return vertical ? <Group group={entry} pathname={pathname} /> : <Dropdown group={entry} pathname={pathname} />;
+}
+
+/** 주 메뉴: Life Log · Library · Work with me · About | Store ▾ · Showroom. blog: Library 묶음의 Blog 주소 (profile.yaml. 메뉴가 켜지는 주소를 정할 때만 쓴다) */
 export function NavLinks({ vertical = false, blog }: { vertical?: boolean; blog?: string }) {
   const pathname = usePathname() ?? "/";
   return (
     <ul className={cx("flex", vertical ? "flex-col gap-1" : "items-center gap-1")}>
-      {mainNav(blog).map((entry) =>
-        isGroup(entry) ? (
-          vertical ? (
-            <Group key={entry.label} group={entry} pathname={pathname} />
-          ) : (
-            <Dropdown key={entry.label} group={entry} pathname={pathname} />
-          )
-        ) : (
-          <Item key={entry.href} item={entry} pathname={pathname} vertical={vertical} />
-        ),
-      )}
+      {mainNav(blog).map((entry) => (
+        <Entry key={entry.label} entry={entry} pathname={pathname} vertical={vertical} />
+      ))}
       {/* 구분선: 여기서부터는 회원이 함께 올리는 곳이다. 읽지 않는 꾸밈이다 */}
       {vertical ? (
         <li aria-hidden="true" className="mx-3.5 my-1 border-t border-line" />
@@ -131,8 +135,8 @@ export function NavLinks({ vertical = false, blog }: { vertical?: boolean; blog?
           |
         </li>
       )}
-      {NAV_MEMBER.map((item) => (
-        <Item key={item.href} item={item} pathname={pathname} vertical={vertical} />
+      {NAV_MEMBER.map((entry) => (
+        <Entry key={entry.label} entry={entry} pathname={pathname} vertical={vertical} />
       ))}
     </ul>
   );

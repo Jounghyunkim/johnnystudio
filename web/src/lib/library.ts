@@ -7,10 +7,13 @@
  *   - 작품 파일 없이 Store·Showroom 에만 올린 공식 앱·서비스는 더한다
  *   - 한쪽 목록을 받지 못하면(null) 그쪽 작품은 작품 파일 그대로 둔다
  * - 카드를 누르면 Store 앱 화면이나 Showroom 서비스 화면으로 간다 (lib/hrefs.ts 의 assetHref)
+ * - **Story 영상도 함께 보인다** (ADR-0026, 2026-12-04 사용자 요청 "Library에 영상도 포함해서 표시"): 운영자가 사이트 화면에서 넣고 공개한 영상을
+ *   '영상' 칸에 더한다. 영상 화면과 같은 목록에서 받고, 카드를 누르면 영상 보기 화면으로 간다. 받지 못하면(null) 더하지 않는다
  */
 import { appHref, serviceHref } from "./hrefs";
-import { serviceIconSrc, type ServiceCard } from "./showroom";
+import { serviceIconSrc, serviceShot, type ServiceCard } from "./showroom";
 import { iconSrc, type StoreCard } from "./store";
+import { type StoryVideo, plainExcerpt, thumbnailSrc, videoHref } from "./story-video";
 import type { AssetSummary } from "./types";
 
 /** Library 가 부르는 목록 (주소 뒤에 붙는 검색 조건). 공식만, 최신순 */
@@ -18,7 +21,12 @@ export const OFFICIAL_SEARCH = "?official=true";
 
 const day = (iso: string | null) => (iso ? iso.slice(0, 10) : undefined);
 
-/** Store 에만 있는 공식 앱 → Library 카드. 즐겨찾기는 Store 앱과 같은 값(`store:<코드>`) */
+/** Store 앱의 작품 유형: Android 앱은 '안드로이드 앱', 나머지는 '데스크톱 앱' (ADR-0020). Library 카드와 Life Log 가 같이 쓴다 */
+export function storeAppType(app: Pick<StoreCard, "platform">): "android-app" | "desktop-app" {
+  return app.platform === "android" ? "android-app" : "desktop-app";
+}
+
+/** Store 에만 있는 공식 앱 → Library 카드. 즐겨찾기는 Store 앱과 같은 값(`store:<코드>`). Android 앱은 '안드로이드 앱' 칸에, 나머지는 '데스크톱 앱' 칸에 (ADR-0020) */
 export function storeCardSummary(app: StoreCard): AssetSummary {
   return {
     slug: `store:${app.code}`,
@@ -26,7 +34,7 @@ export function storeCardSummary(app: StoreCard): AssetSummary {
     bookmark: `store:${app.code}`,
     storeApp: app.code,
     title: app.name,
-    type: "desktop-app",
+    type: storeAppType(app),
     summary: app.summary,
     status: "live",
     date: day(app.updated_at),
@@ -35,6 +43,12 @@ export function storeCardSummary(app: StoreCard): AssetSummary {
     featured: false,
     draft: false,
   };
+}
+
+/** 서비스 카드의 큰 화면 그림 (그림 모음의 첫 장). 없으면 빈 객체라서 작품 파일의 cover 가 그대로 남는다 */
+function shotOf(svc: ServiceCard): Pick<AssetSummary, "cover" | "coverAlt"> {
+  const shot = serviceShot(svc);
+  return shot ? { cover: shot.src, coverAlt: shot.alt } : {};
 }
 
 /** Showroom 에만 있는 공식 서비스 → Library 카드. Showroom 서비스에는 즐겨찾기가 없다 */
@@ -51,17 +65,41 @@ export function serviceCardSummary(svc: ServiceCard): AssetSummary {
     date: day(svc.updated_at),
     tags: [],
     icon: svc.has_icon ? serviceIconSrc(svc.code, svc.updated_at) : undefined,
+    ...shotOf(svc),
     featured: false,
     draft: false,
     quickAction: { label: "실행", href: svc.url },
   };
 }
 
-/** 작품 파일의 카드를 Store·Showroom 의 공식 목록에 맞춘다. apps·services 가 null 이면 그쪽은 아직 모른다 (작품 파일 그대로) */
+/** Story 영상 → Library 카드 ('영상' 칸). 그림은 썸네일(올린 그림 → YouTube 썸네일), 소개는 설명의 글자만. Story 영상에는 즐겨찾기가 없다 */
+export function videoCardSummary(v: StoryVideo): AssetSummary {
+  const cover = thumbnailSrc(v);
+  return {
+    slug: `video:${v.code}`,
+    href: videoHref(v.code),
+    bookmark: null,
+    title: v.title,
+    type: "video",
+    summary: plainExcerpt(v.description),
+    status: "live",
+    date: v.date,
+    tags: [],
+    ...(cover ? { cover, coverAlt: `${v.title} 썸네일` } : {}),
+    featured: false,
+    draft: false,
+  };
+}
+
+/**
+ * 작품 파일의 카드를 Store·Showroom 의 공식 목록에 맞추고 공개한 Story 영상을 더한다.
+ * apps·services 가 null 이면 그쪽은 아직 모른다 (작품 파일 그대로), videos 가 null 이면 영상을 더하지 않는다
+ */
 export function mergeOfficial(
   assets: readonly AssetSummary[],
   apps: readonly StoreCard[] | null,
   services: readonly ServiceCard[] | null,
+  videos: readonly StoryVideo[] | null = null,
 ): AssetSummary[] {
   // official 이 없는 예전 응답도 Library 가 official=true 로 부른 목록이므로 공식으로 본다
   const appByCode = new Map((apps ?? []).filter((a) => a.official !== false).map((a) => [a.code, a]));
@@ -80,12 +118,14 @@ export function mergeOfficial(
       const db = svcByCode.get(a.showroomService);
       if (!db) continue;
       linkedServices.add(db.code);
-      out.push({ ...a, title: db.name, summary: db.summary || a.summary, quickAction: { label: "실행", href: db.url } });
+      out.push({ ...a, title: db.name, summary: db.summary || a.summary, quickAction: { label: "실행", href: db.url }, ...shotOf(db) });
     } else {
       out.push(a);
     }
   }
   for (const app of appByCode.values()) if (!linkedApps.has(app.code)) out.push(storeCardSummary(app));
   for (const svc of svcByCode.values()) if (!linkedServices.has(svc.code)) out.push(serviceCardSummary(svc));
+  // 운영자에게 오는 비공개 영상은 뺀다 (Life Log 와 같다)
+  for (const v of videos ?? []) if (v.published !== false) out.push(videoCardSummary(v));
   return out;
 }

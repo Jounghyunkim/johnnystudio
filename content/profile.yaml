@@ -62,7 +62,7 @@ contact:
 # 외부 채널 (GitHub, YouTube 등). 예: - { label: GitHub, href: https://github.com/<계정> }
 links: []
 
-# 블로그 (상단 Story ▾ 의 Blog, 바닥글. 새 탭으로 연다. 2026-11-27 사용자 요청)
+# 블로그 (Library 페이지 머리글의 Blog 탭, 바닥글. 새 탭으로 연다. 2026-11-27 사용자 요청, 2026-12-05 ADR-0027)
 blog: https://atozcode.tistory.com/
 
 # 홈(랜딩) 페이지 문구 (web/src/app/page.tsx). 답변은 지금 실제로 동작하는 것만 쓴다

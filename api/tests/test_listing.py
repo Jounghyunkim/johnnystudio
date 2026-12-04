@@ -125,8 +125,8 @@ def test_store_page_validation(people: Accounts) -> None:
         return r.json()["detail"]["message"]
 
     assert "올리지 않은 그림" in bad({"gallery": [{"id": "0123456789abcdef"}]})
-    assert "https://" in bad({"links": [{"label": "홈", "url": "http://example.com"}]})
-    assert "https://" in bad({"links": [{"label": "내부", "url": "https://192.168.0.1/"}]})
+    assert "https://" in bad({"links": [{"label": "홈", "url": "ftp://example.com"}]})
+    assert "공인 IP" in bad({"links": [{"label": "내부", "url": "https://192.168.0.1/"}]})
     # 한도는 Microsoft Store 등록 항목과 같게 둔다 (검색어 7개·30자, 제품 기능 20개, 스크린샷 설명 200자)
     assert "7개" in bad({"keywords": [f"말{i}" for i in range(8)]})
     assert "30자" in bad({"keywords": ["가" * 31]})
@@ -136,7 +136,7 @@ def test_store_page_validation(people: Accounts) -> None:
     assert "20개" in bad({"features": [{"title": f"기능 {i}"} for i in range(21)]})
     assert "11개" in bad({"recommended": [f"권장 {i}" for i in range(12)]})
     assert "200자" in bad({"copyright": "가" * 201})
-    assert "https://" in bad({"privacy_url": "http://example.com/privacy"})
+    assert "https://" in bad({"privacy_url": "http://localhost/privacy"})
     assert "이메일" in bad({"support": "not-an-email@"})
     assert "apps.microsoft.com" in bad({"ms_store_url": "https://apps.microsoft.com/detail/short"})
     assert "분류" in bad({"ms_category": "unknown"})
@@ -242,6 +242,10 @@ def test_showroom_page_and_gallery_flow(people: Accounts, store_settings: Settin
     assert guest.get(f"/api/showroom/services/{code}/gallery/{image['id']}").status_code == 200
     assert [s["code"] for s in guest.get("/api/showroom/services?q=메모").json()["services"]] == [code]
     assert [s["code"] for s in guest.get("/api/showroom/services?q=노트").json()["services"]] == [code]
+    # 목록 카드에는 그림 모음의 첫 장이 크게 보인다 (Showroom·Library)
+    card = guest.get("/api/showroom/services").json()["services"][0]
+    assert card["cover"] == {"id": image["id"], "caption": "화면 1", "width": image["width"], "height": image["height"]}
+    assert guest.get(f"/api/showroom/services/{code}/gallery/{card['cover']['id']}").status_code == 200
 
     # 공개 뒤 소개 자료를 고쳐도 공개 상태는 그대로다 (주소만 다시 검토한다)
     dev = people.use("dev@example.com")

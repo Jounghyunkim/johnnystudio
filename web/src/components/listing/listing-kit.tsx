@@ -11,18 +11,32 @@ import { type DragEvent, useEffect, useId, useRef, useState } from "react";
 import type { ListingKind } from "@/lib/listing";
 import { BUNDLE_ACCEPT, BundleError, type ImportedListing, readListingFile } from "@/lib/listing-bundle";
 import { listingPrompt, listingTemplate } from "@/lib/listing-prompt";
+import type { StorePlatform } from "@/lib/store-platforms";
 
 import { buttonClass, cx } from "../ui";
 import { panelClass } from "../store/store-ui";
 
 /** 프롬프트 복사 버튼 (안내 페이지도 쓴다) */
-export function PromptCopyButton({ kind, categories, msCategories, className }: { kind: ListingKind; categories: Record<string, string>; msCategories: Record<string, string>; className?: string }) {
+export function PromptCopyButton({
+  kind,
+  categories,
+  msCategories,
+  platform,
+  className,
+}: {
+  kind: ListingKind;
+  categories: Record<string, string>;
+  msCategories: Record<string, string>;
+  /** Store 앱의 플랫폼 (ADR-0020). 없으면 Windows */
+  platform?: StorePlatform;
+  className?: string;
+}) {
   const [state, setState] = useState<"idle" | "done" | "fail">("idle");
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
   async function copy() {
     try {
-      await navigator.clipboard.writeText(listingPrompt(kind, categories, window.location.origin, msCategories));
+      await navigator.clipboard.writeText(listingPrompt(kind, categories, window.location.origin, msCategories, platform));
       setState("done");
     } catch {
       setState("fail");
@@ -42,8 +56,8 @@ export function PromptCopyButton({ kind, categories, msCategories, className }: 
 }
 
 /** listing.md 견본 내려받기 */
-export function TemplateLink({ kind, categories, msCategories }: { kind: ListingKind; categories: Record<string, string>; msCategories: Record<string, string> }) {
-  const href = `data:text/markdown;charset=utf-8,${encodeURIComponent(listingTemplate(kind, categories, msCategories))}`;
+export function TemplateLink({ kind, categories, msCategories, platform }: { kind: ListingKind; categories: Record<string, string>; msCategories: Record<string, string>; platform?: StorePlatform }) {
+  const href = `data:text/markdown;charset=utf-8,${encodeURIComponent(listingTemplate(kind, categories, msCategories, platform))}`;
   return (
     <a href={href} download="listing.md" className={buttonClass("secondary")}>
       <FileDown aria-hidden="true" className="size-4" />
@@ -52,12 +66,12 @@ export function TemplateLink({ kind, categories, msCategories }: { kind: Listing
   );
 }
 
-export function PromptPreview({ kind, categories, msCategories }: { kind: ListingKind; categories: Record<string, string>; msCategories: Record<string, string> }) {
+export function PromptPreview({ kind, categories, msCategories, platform }: { kind: ListingKind; categories: Record<string, string>; msCategories: Record<string, string>; platform?: StorePlatform }) {
   const [open, setOpen] = useState(false);
   return (
     <details onToggle={(e) => setOpen(e.currentTarget.open)} className="text-sm">
       <summary className="cursor-pointer text-fg-muted hover:text-fg">프롬프트 내용 보기</summary>
-      {open && <pre className="mt-3 max-h-96 overflow-auto whitespace-pre-wrap rounded-xl bg-canvas p-4 font-mono text-xs leading-relaxed text-fg-muted">{listingPrompt(kind, categories, window.location.origin, msCategories)}</pre>}
+      {open && <pre className="mt-3 max-h-96 overflow-auto whitespace-pre-wrap rounded-xl bg-canvas p-4 font-mono text-xs leading-relaxed text-fg-muted">{listingPrompt(kind, categories, window.location.origin, msCategories, platform)}</pre>}
     </details>
   );
 }
@@ -85,11 +99,14 @@ function summarize(imp: ImportedListing): string {
  */
 export function ListingKit({
   kind,
+  platform,
   categories,
   msCategories,
   onImport,
 }: {
   kind: ListingKind;
+  /** Store 앱의 플랫폼 (ADR-0020). 프롬프트·양식이 그 플랫폼에 맞춰진다 */
+  platform?: StorePlatform;
   categories: Record<string, string>;
   msCategories: Record<string, string>;
   onImport: (imp: ImportedListing) => Promise<string[]>;
@@ -104,7 +121,7 @@ export function ListingKit({
       const imp = await readListingFile(file);
       const notes = await onImport(imp);
       const warnings = [...imp.warnings, ...notes];
-      if (imp.kind && imp.kind !== kind) warnings.unshift(`이 파일은 ${imp.kind === "store" ? "Store(Windows 앱)" : "Showroom(웹 서비스)"}용으로 만든 것입니다. 값은 채웠으니 확인해 주세요.`);
+      if (imp.kind && imp.kind !== kind) warnings.unshift(`이 파일은 ${imp.kind === "store" ? "Store(앱)" : "Showroom(웹 서비스)"}용으로 만든 것입니다. 값은 채웠으니 확인해 주세요.`);
       setState({ step: "done", summary: summarize(imp), warnings });
     } catch (err) {
       setState({ step: "error", message: err instanceof BundleError ? err.message : "파일을 읽지 못했습니다." });
@@ -136,14 +153,14 @@ export function ListingKit({
           <li>같은 자료로 Microsoft Store 에도 올릴 수 있습니다. 항목과 글자 수가 Partner Center 와 같고, 아래 &lsquo;Microsoft Store 제출용 항목&rsquo;에서 칸별로 복사합니다.</li>
         </ol>
         <div className="mt-4 flex flex-wrap items-center gap-3">
-          <PromptCopyButton kind={kind} categories={categories} msCategories={msCategories} />
-          <TemplateLink kind={kind} categories={categories} msCategories={msCategories} />
+          <PromptCopyButton kind={kind} platform={platform} categories={categories} msCategories={msCategories} />
+          <TemplateLink kind={kind} platform={platform} categories={categories} msCategories={msCategories} />
           <Link href="/store/guide/" target="_blank" className="text-sm text-fg-muted underline underline-offset-4 hover:text-fg">
             항목·양식 안내
           </Link>
         </div>
         <div className="mt-3">
-          <PromptPreview kind={kind} categories={categories} msCategories={msCategories} />
+          <PromptPreview kind={kind} platform={platform} categories={categories} msCategories={msCategories} />
         </div>
       </div>
 

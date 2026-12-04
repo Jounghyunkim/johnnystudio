@@ -126,7 +126,7 @@ export default function ListingGuidePage() {
                 그림은 서버가 다시 그려(긴 변 1600px WebP, 아이콘 256px PNG) 냅니다. 원본 PNG는 Microsoft Store 제출용으로 가지고 있으세요.
               </li>
               <li>
-                설명에는 문단·소제목·목록·굵게·코드·https 링크만 보입니다. HTML과 바깥 그림은 글자로만 보입니다.
+                설명에는 문단·소제목·목록·굵게·코드·웹 링크(http·https)만 보입니다. HTML과 바깥 그림은 글자로만 보입니다.
               </li>
               <li>
                 공개는 운영자 검토 뒤입니다 (

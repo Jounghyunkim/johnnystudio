@@ -25,6 +25,7 @@ import {
   SLUG_PATTERN,
 } from "./schema";
 import { assetHref } from "./hrefs";
+import { assetNodeId, familyKey, logNodeId } from "./timeline-graph";
 import type { AssetSummary, LibrarySlugs, OfficialShowroomService, OfficialStoreApp, TimelineItem } from "./types";
 
 export const CONTENT_DIR = process.env.CONTENT_DIR ?? path.join(process.cwd(), "..", "content");
@@ -160,24 +161,31 @@ export function getAsset(slug: string): Asset | undefined {
   return getAssets().find((a) => a.slug === slug);
 }
 
-/** Store 목록에 함께 보일 공개된 Windows 앱 (초안 제외, 최신 Windows 파일 기준) */
+/**
+ * Store 목록에 함께 보일 공개된 앱 (초안 제외). 데스크톱 앱은 Windows → macOS → Linux 순으로 처음 있는 파일의 플랫폼에,
+ * 안드로이드 앱은 APK 가 있으면 Android 에 보인다 (ADR-0020). 작품 하나는 한 플랫폼에만 보인다
+ */
 export function getOfficialStoreApps(): OfficialStoreApp[] {
   const apps: OfficialStoreApp[] = [];
   for (const a of getAssets()) {
+    if (a.draft || (a.type !== "desktop-app" && a.type !== "android-app")) continue;
     // Store DB 로 옮긴 앱(storeApp)은 DB 의 것이 '공식'으로 보인다 (ADR-0014)
-    if (a.type !== "desktop-app" || a.draft || a.storeApp) continue;
-    const win = a.downloads.find((d) => d.os.includes("windows"));
-    if (!win) continue;
+    if (a.type === "desktop-app" && a.storeApp) continue;
+    const order = a.type === "android-app" ? (["android"] as const) : (["windows", "macos", "linux"] as const);
+    const platform = order.find((os) => a.downloads.some((d) => d.os.includes(os)));
+    const file = platform && a.downloads.find((d) => d.os.includes(platform));
+    if (!platform || !file) continue;
     apps.push({
       slug: a.slug,
+      platform,
       title: a.title,
       summary: a.summary,
       tags: a.tags,
       image: a.icon ?? a.cover,
-      version: win.version,
-      size: win.size,
-      date: win.released ?? a.date,
-      microsoftStore: a.microsoftStore,
+      version: file.version,
+      size: file.size,
+      date: file.released ?? a.date,
+      microsoftStore: a.type === "desktop-app" ? a.microsoftStore : undefined,
     });
   }
   return apps;
@@ -188,7 +196,7 @@ export function getOfficialShowroomServices(): OfficialShowroomService[] {
   const services: OfficialShowroomService[] = [];
   for (const a of getAssets()) {
     if (a.type !== "web-app" || a.draft || !a.url || a.showroomService) continue;
-    services.push({ slug: a.slug, title: a.title, summary: a.summary, tags: a.tags, image: a.icon ?? a.cover, url: a.url, date: a.updated ?? a.date });
+    services.push({ slug: a.slug, title: a.title, summary: a.summary, tags: a.tags, image: a.icon ?? a.cover, cover: a.cover, coverAlt: a.coverAlt, url: a.url, date: a.updated ?? a.date });
   }
   return services;
 }
@@ -261,6 +269,9 @@ export function loadLifeLog(): LogEntry[] {
 
 /**
  * Life Log 타임라인: 마일스톤 + 에셋. 마일스톤이 이미 가리키는 에셋은 중복해서 넣지 않는다. 최신순.
+ * 작품 줄과 작품을 가리키는 마일스톤에는 작품 이름으로 family 를 단다 (같은 작품의 다른 유형을 브랜치로 잇는다, lib/timeline-graph.ts, ADR-0022).
+ * 브라우저는 여기에 Store·Showroom 에만 올린 공식 앱·서비스와 Story 영상을 더한다 (lib/life-log.ts).
+ * 줄마다 이름표(id)를 단다: 운영자가 Life Log 화면에서 부모 노드를 고를 때 이 값으로 가리킨다 (ADR-0025).
  */
 export function getTimeline(): TimelineItem[] {
   const drafts = includeDrafts();
@@ -279,6 +290,8 @@ export function getTimeline(): TimelineItem[] {
       href: e.href ?? (asset ? assetHref(asset) : undefined),
       assetType: asset?.type,
       draft: e.draft,
+      id: logNodeId(e.date, e.title),
+      ...(asset ? { family: familyKey(asset.title) } : {}),
     };
   });
   for (const a of assets) {
@@ -291,6 +304,8 @@ export function getTimeline(): TimelineItem[] {
       href: assetHref(a),
       assetType: a.type,
       draft: a.draft,
+      id: assetNodeId(a.slug),
+      family: familyKey(a.title),
     });
   }
   return items.sort((x, y) => y.date.localeCompare(x.date));

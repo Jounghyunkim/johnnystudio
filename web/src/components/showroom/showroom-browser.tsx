@@ -1,64 +1,57 @@
 "use client";
 
 import { Search, X } from "lucide-react";
-import Link from "next/link";
 import { useEffect, useId, useMemo, useState } from "react";
 
 import { assetHref } from "@/lib/hrefs";
-import { type ServiceCard, type ShowroomEntry, type ShowroomMeta, serviceHref, showroomApi, showroomEntries } from "@/lib/showroom";
+import { type ServiceCard, type ShowroomEntry, type ShowroomMeta, serviceHref, serviceIconSrc, serviceShot, showroomApi, showroomEntries } from "@/lib/showroom";
 import { type StoreQuery, loadRemote, parseStoreQuery, toStoreSearch, useRemote } from "@/lib/store";
 import type { OfficialShowroomService } from "@/lib/types";
 import { useLocationSearch } from "@/lib/use-location-search";
 
 import { type OfficialTarget, OfficialDeleteButton, OfficialDeleteDialog, useOfficialDelete } from "../store/official-delete";
 import { Pill, ErrorBox, Loading } from "../store/store-ui";
+import { SiteCard, SiteGrid, hostOf } from "../site-card";
 import { cx } from "../ui";
-import { OpenLink, ServiceIcon } from "./showroom-ui";
 
-const cardClass =
-  "group relative flex h-full gap-4 rounded-card border border-line bg-surface p-5 transition-colors hover:border-line-strong hover:bg-raised has-[.card-link:focus-visible]:outline-2 has-[.card-link:focus-visible]:outline-offset-2 has-[.card-link:focus-visible]:outline-accent";
-const openClass =
-  "relative z-10 inline-flex h-8 shrink-0 items-center gap-1 rounded-full px-2.5 text-xs font-semibold text-accent hover:bg-accent/10 light:hover:text-accent-hover";
-
-/** onDeleteOfficial: 운영자에게만(개발 서버) 공식 서비스(Library 작품) 지우기 버튼 */
+/**
+ * 서비스 카드: 사이트 화면을 크게 (2026-11-28 사용자 요청 "Showroom 의 아이템들도 크게 캡처 화면으로", Library 의 웹 서비스와 같은 SiteCard).
+ * onDeleteOfficial: 운영자에게만(개발 서버) 공식 서비스(Library 작품) 지우기 버튼
+ */
 function Card({ entry, onDeleteOfficial }: { entry: ShowroomEntry; onDeleteOfficial?: (t: OfficialTarget) => void }) {
-  const official = entry.kind === "official";
+  if (entry.kind === "official") {
+    // 작품 파일에만 있는 공식 서비스(Showroom 으로 옮기지 않은 것): 누르면 Library 상세
+    const s = entry.service;
+    return (
+      <SiteCard
+        name={s.title}
+        href={assetHref({ slug: s.slug })}
+        host={hostOf(s.url)}
+        summary={s.summary}
+        shot={s.cover ? { src: s.cover, alt: s.coverAlt ?? `${s.title} 화면` } : undefined}
+        icon={s.image}
+        badge={<Pill tone="ok">공식</Pill>}
+        meta={<span className="truncate">{["JohnnyStudio", entry.categoryLabel].filter(Boolean).join(" · ")}</span>}
+        open={{ href: s.url, label: "열기", ugc: false }}
+        actions={onDeleteOfficial && <OfficialDeleteButton target={{ slug: s.slug, title: s.title }} onClick={onDeleteOfficial} />}
+      />
+    );
+  }
+  const s = entry.service;
   // DB 의 서비스 중 운영자 계정이 소개한 것도 '공식'이다 (ADR-0014). 회원 링크(ugc)로 다루지 않는다
-  const officialBadge = official || Boolean(entry.service.official);
-  const name = official ? entry.service.title : entry.service.name;
-  // 작품 파일에서 합친 공식 서비스(Showroom 으로 옮기지 않은 것)는 Library 상세, DB 의 서비스는 Showroom 서비스 화면
-  const href = official ? assetHref({ slug: entry.service.slug }) : serviceHref(entry.service.code);
-  const url = entry.service.url;
-  const host = official ? new URL(url).host : entry.service.host;
+  const official = Boolean(s.official);
   return (
-    <article className={cardClass}>
-      {official ? (
-        <ServiceIcon src={entry.service.image} name={name} className="size-14 shrink-0" />
-      ) : (
-        <ServiceIcon code={entry.service.code} hasIcon={entry.service.has_icon} name={name} className="size-14 shrink-0" />
-      )}
-      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-        <h3 className="flex min-w-0 items-center gap-2 text-base font-semibold text-fg">
-          {/* 카드 전체가 상세로 가는 링크. '열기'는 그 위에서 따로 눌린다 (z-10) */}
-          <Link href={href} className="card-link truncate outline-none after:absolute after:inset-0 after:content-['']">
-            {name}
-          </Link>
-          {officialBadge && <Pill tone="ok">공식</Pill>}
-        </h3>
-        <p className="truncate text-xs text-fg-subtle">
-          {official ? "JohnnyStudio" : entry.service.publisher}
-          {(official ? entry.categoryLabel : entry.service.category_label) && ` · ${official ? entry.categoryLabel : entry.service.category_label}`}
-        </p>
-        {entry.service.summary && <p className="line-clamp-2 text-sm leading-relaxed text-fg-muted">{entry.service.summary}</p>}
-        <div className="mt-auto flex items-center justify-between gap-2 pt-1">
-          <p className="truncate font-mono text-xs text-fg-subtle">{host}</p>
-          <div className="flex shrink-0 items-center gap-1">
-            <OpenLink href={url} name={name} ugc={!officialBadge} className={openClass} />
-            {official && onDeleteOfficial && <OfficialDeleteButton target={{ slug: entry.service.slug, title: name }} onClick={onDeleteOfficial} />}
-          </div>
-        </div>
-      </div>
-    </article>
+    <SiteCard
+      name={s.name}
+      href={serviceHref(s.code)}
+      host={s.host}
+      summary={s.summary}
+      shot={serviceShot(s)}
+      icon={s.has_icon ? serviceIconSrc(s.code, s.updated_at) : undefined}
+      badge={official && <Pill tone="ok">공식</Pill>}
+      meta={<span className="truncate">{[s.publisher, s.category_label].filter(Boolean).join(" · ")}</span>}
+      open={{ href: s.url, label: "열기", ugc: !official }}
+    />
   );
 }
 
@@ -164,13 +157,13 @@ export function ShowroomBrowser({ official }: { official: readonly OfficialShowr
               {entries.length}개의 서비스{pending && " · 회원 서비스를 불러오는 중…"}
             </p>
             {entries.length > 0 ? (
-              <ul className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+              <SiteGrid>
                 {entries.map((e) => (
                   <li key={e.kind === "official" ? `o:${e.service.slug}` : `m:${e.service.code}`}>
                     <Card entry={e} onDeleteOfficial={canDeleteOfficial ? setDeleting : undefined} />
                   </li>
                 ))}
-              </ul>
+              </SiteGrid>
             ) : (
               <div className="rounded-card border border-dashed border-line-strong px-6 py-16 text-center">
                 <p className="font-semibold text-fg">{search ? "찾는 서비스가 없습니다" : "아직 소개된 서비스가 없습니다"}</p>

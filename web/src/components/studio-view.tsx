@@ -93,7 +93,7 @@ function StoreSection({ codes }: { codes: string[] }) {
     return [...codes].reverse().flatMap((c) => byCode.get(c) ?? []);
   }, [list, codes]);
 
-  const note = "회원이 올린 Windows 앱. JohnnyStudio의 '공식' 앱은 위 JohnnyStudio에 모입니다.";
+  const note = "회원이 올린 앱 (Windows·Android·Mac·Linux). JohnnyStudio의 '공식' 앱은 위 JohnnyStudio에 모입니다.";
   if (codes.length === 0) {
     return (
       <Section id="studio-store" title="Store" note={note} count={0}>

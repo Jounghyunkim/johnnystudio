@@ -33,7 +33,7 @@ class ShowroomService(Base):
     code: Mapped[str] = mapped_column(String(12), unique=True, index=True)
     owner_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     name: Mapped[str] = mapped_column(String(80))
-    # https 주소만. 승인 뒤에 바꾸면 다시 검토한다 (router.edit_service)
+    # http·https 의 도메인이나 공인 IP 주소 (service.clean_url, ADR-0019). 승인 뒤에 바꾸면 다시 검토한다 (router.edit_service)
     url: Mapped[str] = mapped_column(String(500))
     summary: Mapped[str] = mapped_column(String(160), default="")
     description: Mapped[str] = mapped_column(Text, default="")

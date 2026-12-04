@@ -14,7 +14,7 @@ import { useIsClient } from "@/lib/bookmarks";
 import { type ListingKind, galleryImageSrc, pageOf } from "@/lib/listing";
 import { type ListingDraft, afterSave, newDraft, saveListing } from "@/lib/listing-draft";
 import { type ShowroomMeta, type ShowroomService, serviceHref, serviceIconSrc, showroomApi, showroomListingApi } from "@/lib/showroom";
-import { type StoreApp, type StoreMeta, appHref, iconSrc, loadRemote, parseAppCode, setRemote, storeApi, storeListingApi, useRemote } from "@/lib/store";
+import { type StoreApp, type StoreMeta, appHref, iconSrc, loadRemote, parseAppCode, platformOf, setRemote, storeApi, storeListingApi, useRemote } from "@/lib/store";
 import { useLocationSearch } from "@/lib/use-location-search";
 
 import { ErrorBox, Loading, panelClass } from "../store/store-ui";
@@ -38,6 +38,8 @@ function EditForm({ item, asAdmin }: { item: Item; asAdmin: boolean }) {
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<{ failed: string[]; reviewAgain: boolean } | null>(null);
   const categories = item.meta.categories;
+  // Store 앱의 플랫폼 (ADR-0020): 프롬프트·Microsoft Store 칸이 달라진다
+  const platform = item.kind === "store" ? platformOf(item.app) : undefined;
   const msCategories = item.meta.listing.ms_categories;
   const icon =
     item.kind === "store"
@@ -108,6 +110,7 @@ function EditForm({ item, asAdmin }: { item: Item; asAdmin: boolean }) {
       )}
       <ListingKit
         kind={kind}
+        platform={platform}
         categories={categories}
         msCategories={msCategories}
         onImport={async (imp) => {
@@ -116,7 +119,7 @@ function EditForm({ item, asAdmin }: { item: Item; asAdmin: boolean }) {
           return r.notes;
         }}
       />
-      <ListingEditor kind={kind} draft={draft} onChange={setDraft} categories={categories} msCategories={msCategories} iconSrc={icon} />
+      <ListingEditor kind={kind} platform={platform} draft={draft} onChange={setDraft} categories={categories} msCategories={msCategories} iconSrc={icon} />
       {/*
         저장 막대: 화면 아래에 붙어 있어서 어디까지 내려가 있든 바로 저장한다 (2026-11-26 사용자 요청).
         양식 끝에 닿으면 제자리로 돌아온다 (sticky). 진행·오류도 여기에 보여서 누른 자리에서 결과를 본다. 휴대폰 홈 표시줄 높이(safe-area)만큼 띄운다

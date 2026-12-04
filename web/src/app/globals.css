@@ -48,6 +48,22 @@
   --color-chart-warn: #c99410;
   --color-chart-bad: #e85d75;
   --color-chart-neutral: #71717a;
+  /*
+   * 늘어남·줄어듦 (설정 > 사용자 현황의 '주별 가입 증감', 0 선 위아래로 자라는 막대). 상태 색과 겹치지 않는 파랑 ↔ 주황 짝.
+   * validate_palette.js 로 골랐다: 두 테마 모두 모든 검사 통과 (어두운 테마 색각 이상 구분 ΔE 29.0, 밝은 테마 29.9 이상, 카드 바탕에 3:1 이상).
+   * 강조색(라임)은 어두운 테마에서 밝기 범위를 벗어나 이 짝에 쓰지 않는다
+   */
+  --color-chart-up: #4f8ff7;
+  --color-chart-down: #f2711c;
+
+  /*
+   * 종이 (Story 글의 손글씨, ADR-0024): 종이는 실물처럼 두 테마 모두 밝고 잉크는 어둡다 (어두운 테마에서는 눈부시지 않게 조금 낮춘다).
+   * 대비: 잉크/종이 어두운 테마 13.6:1, 밝은 테마 15.5:1 (WCAG AAA). 줄·가장자리는 꾸밈이라 대비 기준을 두지 않는다
+   */
+  --color-paper: #f1ede3;
+  --color-paper-ink: #1c2230;
+  --color-paper-line: #b4bfd2;
+  --color-paper-edge: #cfc7b3;
 
   --radius-card: 1rem;
   --container-page: 72rem;
@@ -79,6 +95,12 @@
     --color-chart-warn: #c27c0e;
     --color-chart-bad: #be123c;
     --color-chart-neutral: #7c8798;
+    --color-chart-up: #2563eb;
+    --color-chart-down: #c2410c;
+    --color-paper: #fffdf6;
+    --color-paper-ink: #1b2333;
+    --color-paper-line: #c3cde0;
+    --color-paper-edge: #e0d8c4;
   }
 
   html {
@@ -314,5 +336,150 @@
   }
   .prose-studio img {
     border-radius: 0.75rem;
+  }
+
+  /*
+   * 손글씨 글 (Story › 글, ADR-0024). 글은 글자 그대로이고, 운영자의 손글씨 글꼴로 그린다.
+   * - .font-hand-1 ~ 4: 글꼴을 등록하는 자리 (lib/handwriting-font.ts 가 FontFace 로 "JS Hand N" 을 등록한다). 없는 글자는 사이트 글꼴로 보인다
+   * - .hand-paper(-plain|-lined|-letter): 종이. .hand-body: 본문 (줄바꿈 그대로, 한글은 원고지처럼 어디서나 줄을 바꾼다)
+   * - .hj .hj-N: 글자 하나의 흔들림 (lib/handwriting-jitter.ts 의 JITTER_SHAPES·JITTER_LEVELS 와 같은 값. 테스트가 비교한다)
+   */
+  .font-hand-1 {
+    font-family: "JS Hand 1", var(--font-sans);
+  }
+  .font-hand-2 {
+    font-family: "JS Hand 2", var(--font-sans);
+  }
+  .font-hand-3 {
+    font-family: "JS Hand 3", var(--font-sans);
+  }
+  .font-hand-4 {
+    font-family: "JS Hand 4", var(--font-sans);
+  }
+  .hand-paper {
+    padding: 1.5rem 1.25rem;
+    border: 1px solid var(--color-paper-edge);
+    border-radius: var(--radius-card);
+    background: var(--color-paper);
+    color: var(--color-paper-ink);
+  }
+  @media (min-width: 640px) {
+    .hand-paper {
+      padding: 2.5rem 2.75rem;
+    }
+  }
+  .hand-paper-letter {
+    border: 6px double var(--color-paper-edge);
+  }
+  .hand-size-s {
+    font-size: 1.25rem;
+  }
+  .hand-size-m {
+    font-size: 1.5rem;
+  }
+  .hand-size-l {
+    font-size: 1.875rem;
+  }
+  .hand-body {
+    --hand-lh: 1.9em; /* lib/handwriting-canvas.ts 의 LINE_HEIGHT 와 같다 */
+    line-height: var(--hand-lh);
+    white-space: pre-wrap;
+    word-break: normal;
+    overflow-wrap: anywhere;
+  }
+  /* 줄노트: 줄 높이마다 아래쪽에 가는 줄 */
+  .hand-paper-lined .hand-body {
+    background-image: linear-gradient(to bottom, transparent calc(var(--hand-lh) - 1px), var(--color-paper-line) calc(var(--hand-lh) - 1px));
+    background-size: 100% var(--hand-lh);
+    min-height: calc(var(--hand-lh) * 3); /* 짧은 글도 줄이 세 줄은 보이게 (그림도 같다: handwriting-canvas.ts 의 drawPage) */
+  }
+  /* 글꼴을 받는 동안은 글을 감췄다가, 3초가 지나도 못 받으면 사이트 글꼴로 보인다 */
+  .hand-loading {
+    opacity: 0;
+    animation: hand-reveal 0.2s 3s forwards;
+  }
+  @keyframes hand-reveal {
+    to {
+      opacity: 1;
+    }
+  }
+  /* 영문 낱말·숫자: 통째로 다음 줄로 넘긴다. 종이보다 긴 낱말(주소 등)만 안에서 끊긴다 */
+  .hand-run {
+    display: inline-block;
+    max-width: 100%;
+  }
+  .hand-jitter-1 {
+    --hj-y: 0.03em;
+    --hj-r: 1.2deg;
+    --hj-s: 0.025;
+  }
+  .hand-jitter-2 {
+    --hj-y: 0.06em;
+    --hj-r: 2.4deg;
+    --hj-s: 0.05;
+  }
+  .hj {
+    display: inline-block;
+    transform: translateY(calc(var(--y) * var(--hj-y))) rotate(calc(var(--r) * var(--hj-r))) scale(calc(1 + var(--s) * var(--hj-s)));
+  }
+  .hj-0 {
+    --y: 0;
+    --r: 0;
+    --s: 0;
+  }
+  .hj-1 {
+    --y: -1;
+    --r: 0.5;
+    --s: 0.4;
+  }
+  .hj-2 {
+    --y: 0.8;
+    --r: -0.7;
+    --s: -0.6;
+  }
+  .hj-3 {
+    --y: -0.4;
+    --r: -1;
+    --s: 0.8;
+  }
+  .hj-4 {
+    --y: 0.5;
+    --r: 1;
+    --s: -0.2;
+  }
+  .hj-5 {
+    --y: 1;
+    --r: 0.2;
+    --s: 1;
+  }
+  .hj-6 {
+    --y: -0.7;
+    --r: -0.3;
+    --s: -1;
+  }
+  .hj-7 {
+    --y: 0.2;
+    --r: 0.8;
+    --s: 0.6;
+  }
+  .hj-8 {
+    --y: -0.2;
+    --r: -0.6;
+    --s: -0.4;
+  }
+  .hj-9 {
+    --y: 0.6;
+    --r: -0.9;
+    --s: 0.2;
+  }
+  .hj-10 {
+    --y: -0.9;
+    --r: 0.9;
+    --s: -0.8;
+  }
+  .hj-11 {
+    --y: 0.3;
+    --r: 0.3;
+    --s: 0;
   }
 }

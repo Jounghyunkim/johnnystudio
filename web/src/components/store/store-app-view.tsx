@@ -19,17 +19,19 @@ import {
   loadRemote,
   localDate,
   parseAppCode,
+  platformOf,
   storeApi,
   useRemote,
   virusTotalHref,
 } from "@/lib/store";
+import { type StorePlatform, checksumCommand, installHint, platformInfo, signatureNote, storePlatformHref } from "@/lib/store-platforms";
 import { useIsClient } from "@/lib/bookmarks";
 import { useLocationSearch } from "@/lib/use-location-search";
 
 import { CopyButton } from "../copy-button";
 import { KeywordChips, ListingFacts, ListingMain } from "../listing/listing-view";
 import { StarButton } from "../star-button";
-import { ButtonLink, ExternalButton, buttonClass, cx } from "../ui";
+import { Breadcrumb, ButtonLink, ExternalButton, buttonClass, cx } from "../ui";
 import { type DeleteTarget, DeleteDialog } from "./store-edit";
 import { AppIcon, ErrorBox, Loading, Pill, PlainText, ScanBadge, dialogClass, inputClass, panelClass, statusTone } from "./store-ui";
 
@@ -38,12 +40,13 @@ function ReleaseFacts({ r }: { r: StoreRelease }) {
     ARCH_LABELS[r.arch] ?? r.arch,
     r.file_type.toUpperCase() + (r.is_installer ? " 설치 프로그램" : ""),
     formatBytes(r.size),
+    r.min_os,
     r.created_at && `${localDate(r.created_at)} 등록`,
   ].filter(Boolean);
   return <p className="mt-1 text-sm text-fg-subtle">{facts.join("  ·  ")}</p>;
 }
 
-function Checksum({ r }: { r: StoreRelease }) {
+function Checksum({ r, platform }: { r: StoreRelease; platform: StorePlatform }) {
   return (
     <div className="mt-5 rounded-xl border border-line bg-canvas p-4">
       <div className="flex items-center justify-between gap-3">
@@ -55,15 +58,30 @@ function Checksum({ r }: { r: StoreRelease }) {
         <summary className="cursor-pointer text-fg-muted hover:text-fg">파일이 맞는지 확인하는 방법</summary>
         <div className="mt-3 space-y-2 text-fg-muted">
           <p>내려받은 파일의 값이 위 체크섬과 같으면 올라온 파일 그대로입니다.</p>
-          <pre className="overflow-x-auto rounded-lg bg-surface p-3 font-mono text-xs text-fg">{`# Windows (PowerShell)\nGet-FileHash ".\\${r.file_name}" -Algorithm SHA256`}</pre>
+          <pre className="overflow-x-auto rounded-lg bg-surface p-3 font-mono text-xs text-fg">{checksumCommand(platform, r.file_name)}</pre>
         </div>
       </details>
     </div>
   );
 }
 
+/** 설치 방법 (Android·macOS·Linux. Windows 는 설치 프로그램을 연다) */
+function InstallHint({ r, platform }: { r: StoreRelease; platform: StorePlatform }) {
+  const hint = installHint(platform, r.file_type, r.file_name);
+  if (!hint) return null;
+  return (
+    <div className="mt-4 text-sm text-fg-muted">
+      <p>
+        <span className="font-semibold text-fg">설치</span> {hint.text}
+      </p>
+      {hint.command && <pre className="mt-2 overflow-x-auto rounded-lg bg-canvas p-3 font-mono text-xs text-fg">{hint.command}</pre>}
+    </div>
+  );
+}
+
 /** onDelete: 올린 사람·운영자에게만 '이 버전 지우기' */
-function ReleasePanel({ r, review, onDelete }: { r: StoreRelease; review: boolean; onDelete?: () => void }) {
+function ReleasePanel({ r, platform, review, onDelete }: { r: StoreRelease; platform: StorePlatform; review: boolean; onDelete?: () => void }) {
+  const signedKnown = r.signed_known !== false;
   return (
     <section aria-label={`버전 ${r.version}`} className={panelClass}>
       <div className="flex flex-wrap items-start justify-between gap-4">
@@ -85,6 +103,7 @@ function ReleasePanel({ r, review, onDelete }: { r: StoreRelease; review: boolea
 
       {r.status_reason && <p className="mt-4 text-sm text-danger">사유: {r.status_reason}</p>}
       {r.notes && <PlainText text={r.notes} className="mt-4 text-sm text-fg-muted" />}
+      <InstallHint r={r} platform={platform} />
 
       <div className="mt-5 flex flex-wrap items-center gap-3">
         <ScanBadge scan={r.scan} />
@@ -94,19 +113,21 @@ function ReleasePanel({ r, review, onDelete }: { r: StoreRelease; review: boolea
       </div>
       {r.scan.detail && <p className="mt-2 text-xs text-fg-subtle">{r.scan.detail}</p>}
 
-      <Checksum r={r} />
+      <Checksum r={r} platform={platform} />
 
-      <p className={cx("mt-4 flex items-start gap-2 text-xs", r.signed ? "text-fg-muted" : "text-fg-subtle")}>
-        {r.signed ? <ShieldCheck aria-hidden="true" className="mt-px size-4 shrink-0" /> : <ShieldAlert aria-hidden="true" className="mt-px size-4 shrink-0" />}
-        {r.signed
-          ? "코드 서명이 들어 있습니다 (서명이 유효한지는 확인하지 않았습니다)."
-          : "코드 서명이 없어서 Windows가 경고(SmartScreen)를 띄울 수 있습니다. 체크섬으로 파일을 확인하세요."}
+      <p className={cx("mt-4 flex items-start gap-2 text-xs", r.signed && signedKnown ? "text-fg-muted" : "text-fg-subtle")}>
+        {r.signed && signedKnown ? <ShieldCheck aria-hidden="true" className="mt-px size-4 shrink-0" /> : <ShieldAlert aria-hidden="true" className="mt-px size-4 shrink-0" />}
+        {signatureNote(platform, r.signed, signedKnown)}
       </p>
-      {(r.company_name || r.inner_path) && (
-        <p className="mt-2 text-xs text-fg-subtle">
-          {r.company_name && <>파일에 적힌 개발사: {r.company_name}</>}
-          {r.company_name && r.inner_path && " · "}
-          {r.inner_path && <>압축 안의 실행 파일: {r.inner_path}</>}
+      {(r.company_name || r.inner_path || r.bundle_id) && (
+        <p className="mt-2 break-all text-xs text-fg-subtle">
+          {[
+            r.company_name && `파일에 적힌 개발사: ${r.company_name}`,
+            r.bundle_id && `패키지 이름: ${r.bundle_id}`,
+            r.inner_path && `${platform === "macos" ? "압축 안의 앱" : "압축 안의 실행 파일"}: ${r.inner_path}`,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
         </p>
       )}
       {onDelete && (
@@ -293,14 +314,18 @@ export function StoreAppView({ librarySlugs }: { librarySlugs: Readonly<Record<s
   const [latest, ...older] = a.releases;
   const page = pageOf(a.page);
   const link = `${window.location.origin}/store/app/?id=${a.code}`;
+  const platform = platformOf(a);
+  const where = platformInfo(platform);
 
   return (
     <div className="space-y-8">
+      {/* 현재 위치: Store › Android 앱 › 앱 이름 (Story 의 작품 상세와 같은 모양, ADR-0020) */}
+      <Breadcrumb items={[{ label: "Store", href: "/store/" }, { label: where.label, href: storePlatformHref(platform) }, { label: a.name }]} />
       <header className="flex flex-col gap-5 sm:flex-row sm:items-center">
         <AppIcon code={a.code} hasIcon={a.has_icon} name={a.name} version={a.updated_at} className="size-20 shrink-0 sm:size-24" />
         <div className="min-w-0">
           <p className="text-sm text-fg-subtle">
-            {a.category_label} · 올린 사람 <span className="text-fg-muted">{a.publisher}</span>
+            {where.short} · {a.category_label} · 올린 사람 <span className="text-fg-muted">{a.publisher}</span>
             {a.official && (
               <span className="ml-2 align-middle">
                 <Pill tone="ok">공식</Pill>
@@ -350,7 +375,7 @@ export function StoreAppView({ librarySlugs }: { librarySlugs: Readonly<Record<s
             title={a.name}
             lead={
               latest ? (
-                <ReleasePanel r={latest} review={review && latest.status !== "published"} onDelete={deleteRelease(latest)} />
+                <ReleasePanel r={latest} platform={platform} review={review && latest.status !== "published"} onDelete={deleteRelease(latest)} />
               ) : (
                 <p className="text-sm text-fg-muted">내려받을 수 있는 버전이 없습니다.</p>
               )
@@ -362,7 +387,7 @@ export function StoreAppView({ librarySlugs }: { librarySlugs: Readonly<Record<s
               <summary className="cursor-pointer px-5 py-4 text-sm font-semibold text-fg-muted hover:text-fg">이전 버전 {older.length}개</summary>
               <div className="space-y-4 px-5 pb-5">
                 {older.map((r) => (
-                  <ReleasePanel key={r.id} r={r} review={review && r.status !== "published"} onDelete={deleteRelease(r)} />
+                  <ReleasePanel key={r.id} r={r} platform={platform} review={review && r.status !== "published"} onDelete={deleteRelease(r)} />
                 ))}
               </div>
             </details>

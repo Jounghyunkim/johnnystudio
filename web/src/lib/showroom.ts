@@ -5,7 +5,7 @@
  * 올리는 회원 정보(표시 이름·약관·차단)는 Store 의 /api/store/me 를 함께 쓴다.
  */
 import { type ApiResult, toApiError } from "./auth";
-import type { GalleryImage, ListingPage } from "./listing";
+import { type GalleryImage, type ListingPage, galleryImageSrc, publicWebHost } from "./listing";
 import type { ListingApi, PageInput } from "./listing-draft";
 import { type StoreQuery, putImage } from "./store";
 import type { OfficialShowroomService } from "./types";
@@ -34,8 +34,16 @@ export type ServiceCard = {
   category_label: string;
   publisher: string;
   has_icon: boolean;
+  /** 예전 화면 그림 한 장이 있는가 (목록 응답에도 있다) */
+  has_screenshot?: boolean;
+  /** 목록 카드에 크게 보이는 화면 그림: 소개 자료 그림 모음의 첫 장 (목록 응답에만, 2026-11-28) */
+  cover?: ServiceCover | null;
   updated_at: string | null;
+  /** 처음 공개한 때 (Life Log, ADR-0022). 예전 응답에는 없다 */
+  published_at?: string | null;
 };
+
+export type ServiceCover = { id: string; caption: string; width: number | null; height: number | null };
 
 export type ShowroomService = ServiceCard & {
   description: string;
@@ -78,18 +86,26 @@ const enc = encodeURIComponent;
 export { serviceHref } from "./hrefs";
 export const serviceIconSrc = (code: string, version?: string | null) => `/api/showroom/services/${enc(code)}/icon${version ? `?v=${enc(version)}` : ""}`;
 export const serviceShotSrc = (code: string, version?: string | null) => `/api/showroom/services/${enc(code)}/screenshot${version ? `?v=${enc(version)}` : ""}`;
+/**
+ * 목록 카드(Showroom·Library)에 크게 보이는 사이트 화면 (2026-11-28 사용자 요청): 소개 자료 그림 모음의 첫 장, 없으면 예전 화면 그림 한 장.
+ * 둘 다 없으면 undefined (카드는 아이콘을 크게 그린다)
+ */
+export function serviceShot(s: Pick<ServiceCard, "code" | "name" | "cover" | "has_screenshot" | "updated_at">): { src: string; alt: string } | undefined {
+  if (s.cover) return { src: galleryImageSrc("showroom", s.code, s.cover.id), alt: s.cover.caption || `${s.name} 화면` };
+  if (s.has_screenshot) return { src: serviceShotSrc(s.code, s.updated_at), alt: `${s.name} 화면` };
+  return undefined;
+}
+
 /** 회원이 준 바깥 주소로 가는 링크의 rel. 검색엔진에 추천하지 않는다 (ugc·nofollow) */
 export const UGC_REL = "noopener noreferrer nofollow ugc";
 
-/** 서비스 주소의 앞부분 확인 (서버가 최종 판단한다: https, 도메인, 사용자 정보 없음) */
+/** 서비스 주소의 앞부분 확인 (서버가 최종 판단한다: http·https, 도메인이나 공인 IP, 사용자 정보 없음. ADR-0019) */
 export function looksLikeServiceUrl(raw: string): boolean {
-  try {
-    const u = new URL(raw.trim());
-    return u.protocol === "https:" && u.hostname.includes(".") && !u.username && !u.password;
-  } catch {
-    return false;
-  }
+  return publicWebHost(raw) !== null;
 }
+
+/** 암호화하지 않는 http 주소인가 (서비스 화면에 알림을 단다) */
+export const isPlainHttp = (url: string) => /^http:\/\//i.test(url.trim());
 
 async function call<T>(method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE", path: string, body?: unknown): Promise<ApiResult<T>> {
   let res: Response;

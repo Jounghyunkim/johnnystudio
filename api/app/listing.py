@@ -192,32 +192,32 @@ def _lines(items: list[str], label: str, max_items: int, max_len: int, *, unique
 
 
 def clean_link(raw: str) -> str | None:
-    """관련 링크: Showroom 서비스 주소와 같은 규칙 (https, 도메인, 사용자 정보 없음)"""
+    """관련 링크: Showroom 서비스 주소와 같은 규칙 (http·https, 도메인이나 공인 IP, 사용자 정보 없음)"""
     from .showroom.service import clean_url
 
     return clean_url(raw)
 
 
-def _https(raw: str, label: str) -> str:
+def _web_url(raw: str, label: str) -> str:
     text = raw.strip()
     if not text:
         return ""
     url = clean_link(text)
     if url is None:
-        raise ListingError(f"{label}는 https:// 로 시작하는 도메인 주소여야 합니다.")
+        raise ListingError(f"{label}는 http:// 나 https:// 로 시작하는 도메인 또는 공인 IP 주소여야 합니다.")
     return url
 
 
 def _support(raw: str) -> str:
-    """지원 연락처: https 주소 또는 이메일 (Microsoft Store 의 '지원 연락처 정보'와 같다)"""
+    """지원 연락처: 웹 주소(http·https) 또는 이메일 (Microsoft Store 의 '지원 연락처 정보'와 같다)"""
     text = raw.strip()
     if not text:
         return ""
     if "@" in text and "/" not in text:
         if len(text) > SUPPORT_LEN or not _EMAIL.match(text):
-            raise ListingError("지원 연락처는 https 주소나 이메일 주소로 적어 주세요.")
+            raise ListingError("지원 연락처는 웹 주소나 이메일 주소로 적어 주세요.")
         return text
-    return _https(text, "지원 연락처")
+    return _web_url(text, "지원 연락처")
 
 
 def _ms_store(raw: str) -> str:
@@ -276,7 +276,7 @@ def clean_page(body: PageIn, current: dict[str, Any] | None) -> dict[str, Any]:
             continue
         url = clean_link(raw_url)
         if url is None:
-            raise ListingError(f"관련 링크 주소는 https:// 로 시작하는 도메인 주소여야 합니다: {label or raw_url[:60]}")
+            raise ListingError(f"관련 링크 주소는 http:// 나 https:// 로 시작하는 도메인 또는 공인 IP 주소여야 합니다: {label or raw_url[:60]}")
         if any(x["url"] == url for x in links):
             continue
         links.append({"label": label or (urlsplit_host(url)), "url": url})
@@ -300,9 +300,9 @@ def clean_page(body: PageIn, current: dict[str, Any] | None) -> dict[str, Any]:
         "developer": _line(body.developer, "개발자", DEVELOPER_LEN),
         "copyright": _line(body.copyright, "저작권·상표 정보", COPYRIGHT_LEN),
         "license": _line(body.license, "라이선스", LICENSE_LEN),
-        "website": _https(body.website, "웹 사이트 주소"),
+        "website": _web_url(body.website, "웹 사이트 주소"),
         "support": _support(body.support),
-        "privacy_url": _https(body.privacy_url, "개인정보처리방침 주소"),
+        "privacy_url": _web_url(body.privacy_url, "개인정보처리방침 주소"),
         "ms_store_url": _ms_store(body.ms_store_url),
         "ms_category": body.ms_category,
     }

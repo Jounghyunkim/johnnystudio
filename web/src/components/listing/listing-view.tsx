@@ -5,13 +5,13 @@
  *
  * 회원이 쓴 글이다. HTML 로 넣지 않고 React 요소로만 그린다 (dangerouslySetInnerHTML 금지).
  * 설명의 Markdown 은 marked 의 lexer 로 토큰만 얻고, 허용한 모양(문단·제목·목록·인용·코드·굵게·기울임·링크)만 그린다.
- * 링크는 https 만, 새 탭 + UGC rel, 주소의 호스트를 함께 보여 준다. 그림 토큰은 설명 글자로만 남긴다 (바깥 그림 금지).
+ * 링크는 http·https 의 도메인·공인 IP 만(publicWebHost, ADR-0019), 새 탭 + UGC rel, 주소의 호스트를 함께 보여 준다. 그림 토큰은 설명 글자로만 남긴다 (바깥 그림 금지).
  */
 import { Lexer, type Token, type Tokens } from "marked";
 import { ArrowUpRight, Check, ChevronLeft, ChevronRight, ExternalLink, X } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
-import { type GalleryImage, type ListingKind, type ListingPage, httpsHost, isEmail, isMsStoreUrl } from "@/lib/listing";
+import { type GalleryImage, type ListingKind, type ListingPage, isEmail, isMsStoreUrl, publicWebHost } from "@/lib/listing";
 import { UGC_REL } from "@/lib/showroom";
 
 import { MsStoreIcon } from "../ms-store-icon";
@@ -36,7 +36,7 @@ function inline(tokens: Token[] | undefined, key = "i"): ReactNode[] {
         return <br key={k} />;
       case "link": {
         const link = t as Tokens.Link;
-        const host = httpsHost(link.href);
+        const host = publicWebHost(link.href);
         const label = inline(link.tokens, k);
         if (!host) return <span key={k}>{label}</span>;
         return (
@@ -433,7 +433,7 @@ export function ListingFacts({ page, kind, children }: { page: ListingPage; kind
         )}
         {page.website && (
           <Fact label="웹 사이트">
-            <UgcLink href={page.website}>{httpsHost(page.website) ?? page.website}</UgcLink>
+            <UgcLink href={page.website}>{publicWebHost(page.website) ?? page.website}</UgcLink>
           </Fact>
         )}
         {page.support && (
@@ -441,13 +441,13 @@ export function ListingFacts({ page, kind, children }: { page: ListingPage; kind
             {isEmail(page.support) ? (
               <span className="break-all font-mono text-xs">{page.support}</span>
             ) : (
-              <UgcLink href={page.support}>{httpsHost(page.support) ?? page.support}</UgcLink>
+              <UgcLink href={page.support}>{publicWebHost(page.support) ?? page.support}</UgcLink>
             )}
           </Fact>
         )}
         {page.privacy_url && (
           <Fact label="개인정보처리방침">
-            <UgcLink href={page.privacy_url}>{`${kind === "store" ? "앱" : "서비스"}의 개인정보처리방침 (${httpsHost(page.privacy_url) ?? ""})`}</UgcLink>
+            <UgcLink href={page.privacy_url}>{`${kind === "store" ? "앱" : "서비스"}의 개인정보처리방침 (${publicWebHost(page.privacy_url) ?? ""})`}</UgcLink>
           </Fact>
         )}
         {page.links.length > 0 && (
@@ -461,7 +461,7 @@ export function ListingFacts({ page, kind, children }: { page: ListingPage; kind
                       <ExternalLink aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-fg-subtle" />
                       <span>
                         {l.label}
-                        <span className="block break-all text-xs text-fg-subtle">{httpsHost(l.url) ?? l.url}</span>
+                        <span className="block break-all text-xs text-fg-subtle">{publicWebHost(l.url) ?? l.url}</span>
                       </span>
                       <ArrowUpRight aria-hidden="true" className="mt-0.5 size-3 shrink-0 opacity-0 group-hover:opacity-100" />
                       <span className="sr-only">(새 탭에서 열림)</span>

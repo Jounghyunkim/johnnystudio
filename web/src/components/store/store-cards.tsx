@@ -9,7 +9,8 @@ import Link from "next/link";
 import { storeBookmarkId } from "@/lib/bookmarks";
 import { assetHref } from "@/lib/hrefs";
 import { formatBytes } from "@/lib/format";
-import { type StoreCard, type StoreEntry, appHref } from "@/lib/store";
+import { type StoreCard, type StoreEntry, appHref, platformOf } from "@/lib/store";
+import { platformInfo } from "@/lib/store-platforms";
 import type { OfficialStoreApp } from "@/lib/types";
 
 import { MsStoreIcon } from "../ms-store-icon";
@@ -29,8 +30,21 @@ function CornerStar({ slug, title }: { slug: string; title: string }) {
   );
 }
 
+/** 카드 둘째 줄 (올린 사람 · 플랫폼 · 분류). 플랫폼은 '전체 앱'과 My Studio 에서만 (플랫폼 페이지에서는 겹친다) */
+const metaLine = (...parts: (string | false | undefined)[]) => parts.filter(Boolean).join(" · ");
+
 /** Store 로 옮기지 않은 Library 의 공식 앱. 누르면 Library 상세로 간다. onDelete 가 있으면(운영자, 개발 서버) 작품 지우기 버튼 */
-function OfficialCard({ app, categoryLabel, onDelete }: { app: OfficialStoreApp; categoryLabel: string; onDelete?: (t: OfficialTarget) => void }) {
+function OfficialCard({
+  app,
+  categoryLabel,
+  showPlatform,
+  onDelete,
+}: {
+  app: OfficialStoreApp;
+  categoryLabel: string;
+  showPlatform: boolean;
+  onDelete?: (t: OfficialTarget) => void;
+}) {
   return (
     <article className={cardClass}>
       {app.image ? (
@@ -45,7 +59,7 @@ function OfficialCard({ app, categoryLabel, onDelete }: { app: OfficialStoreApp;
           </Link>
           <Pill tone="ok">공식</Pill>
         </h3>
-        <p className="truncate text-xs text-fg-subtle">JohnnyStudio{categoryLabel && ` · ${categoryLabel}`}</p>
+        <p className="truncate text-xs text-fg-subtle">{metaLine("JohnnyStudio", showPlatform && platformInfo(app.platform).short, categoryLabel)}</p>
         {app.summary && <p className="line-clamp-2 text-sm leading-relaxed text-fg-muted">{app.summary}</p>}
         <div className="mt-auto flex items-center justify-between gap-2 pt-1">
           <p className="min-w-0 truncate font-mono text-xs text-fg-subtle">
@@ -77,20 +91,22 @@ function OfficialCard({ app, categoryLabel, onDelete }: { app: OfficialStoreApp;
   );
 }
 
-/** onDeleteOfficial: Store 목록에서 운영자에게만 넘긴다 (My Studio 에는 없다) */
+/** onDeleteOfficial: Store 목록에서 운영자에게만 넘긴다 (My Studio 에는 없다). showPlatform: 카드에 플랫폼 이름 */
 export function EntryCard({
   entry,
   librarySlugs,
+  showPlatform = true,
   onDeleteOfficial,
 }: {
   entry: StoreEntry;
   librarySlugs?: Readonly<Record<string, string>>;
+  showPlatform?: boolean;
   onDeleteOfficial?: (t: OfficialTarget) => void;
 }) {
   return entry.kind === "official" ? (
-    <OfficialCard app={entry.app} categoryLabel={entry.categoryLabel} onDelete={onDeleteOfficial} />
+    <OfficialCard app={entry.app} categoryLabel={entry.categoryLabel} showPlatform={showPlatform} onDelete={onDeleteOfficial} />
   ) : (
-    <MemberCard app={entry.app} bookmark={librarySlugs?.[entry.app.code]} />
+    <MemberCard app={entry.app} bookmark={librarySlugs?.[entry.app.code]} showPlatform={showPlatform} />
   );
 }
 
@@ -98,7 +114,7 @@ export function EntryCard({
  * DB 의 앱 카드 (Store 목록, My Studio). 운영자 계정이 올린 앱은 '공식' (ADR-0014).
  * bookmark: Library 작품과 이어진 공식 앱이면 그 slug (Library 카드와 같은 즐겨찾기, ADR-0015). 없으면 `store:<코드>`
  */
-export function MemberCard({ app, bookmark }: { app: StoreCard; bookmark?: string }) {
+export function MemberCard({ app, bookmark, showPlatform = true }: { app: StoreCard; bookmark?: string; showPlatform?: boolean }) {
   return (
     <article className={cardClass}>
       <AppIcon code={app.code} hasIcon={app.has_icon} name={app.name} className="size-14 shrink-0" />
@@ -109,9 +125,7 @@ export function MemberCard({ app, bookmark }: { app: StoreCard; bookmark?: strin
           </Link>
           {app.official && <Pill tone="ok">공식</Pill>}
         </h3>
-        <p className="truncate text-xs text-fg-subtle">
-          {app.publisher} · {app.category_label}
-        </p>
+        <p className="truncate text-xs text-fg-subtle">{metaLine(app.publisher, showPlatform && platformInfo(platformOf(app)).short, app.category_label)}</p>
         {app.summary && <p className="line-clamp-2 text-sm leading-relaxed text-fg-muted">{app.summary}</p>}
         <p className="mt-auto pt-1 font-mono text-xs text-fg-subtle">
           v{app.version} · {formatBytes(app.size)}

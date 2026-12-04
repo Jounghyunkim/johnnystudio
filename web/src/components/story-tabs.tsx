@@ -16,7 +16,7 @@ const tabClass = (active: boolean) =>
   );
 
 /**
- * Story 아래 페이지의 탭 메뉴 (Library · Life Log · Blog · 영상 · 사진 · 글 · 하드웨어).
+ * Library 묶음 페이지의 탭 메뉴 (Library · Blog · 영상 · 사진 · 글 · 하드웨어. 순서는 lib/nav.ts 의 libraryNav). Store 탭도 이 컴포넌트를 쓴다.
  * 머리글 아래 가로줄에 붙어 있고, 지금 페이지의 탭에 밑줄을 긋는다. 좁은 화면에서는 탭 줄만 옆으로 넘기고,
  * 처음 그릴 때 지금 탭이 보이도록 가운데로 옮긴다 (JS 가 없으면 왼쪽부터 보인다. 현재 위치는 위의 Breadcrumb 에도 있다)
  */

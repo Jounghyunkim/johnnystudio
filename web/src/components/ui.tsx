@@ -14,14 +14,15 @@ export function Container({ className, children }: { className?: string; childre
 }
 
 /**
- * 헤더 오른쪽의 버튼 (테마 · My Studio · 계정 · 설정 · 휴대폰 메뉴). 색은 모두 accent(연두색)로 맞춘다 (2026-11-28 사용자 요청).
+ * 헤더 오른쪽의 버튼 (테마 · 설정 · My Studio · 계정 · 휴대폰 메뉴). My Studio · 계정 · 휴대폰 메뉴는 accent(연두색) (2026-11-28 사용자 요청),
+ * 테마 · 설정은 흰색 글자(fg 토큰: 어두운 테마는 흰색, 밝은 테마는 짙은 남색이라 바탕에서 보인다)다 (같은 날 사용자 요청: HEADER_ICON_PLAIN).
  * HEADER_ICON 은 아이콘만(36px 동그라미), HEADER_PILL 은 아이콘 옆에 글자(즐겨찾기 개수, 표시 이름)가 붙는 알약 모양이다.
  * display 는 넣지 않는다: 쓰는 쪽에서 inline-flex(또는 "hidden lg:inline-flex")를 붙인다 (hidden 과 inline-flex 가 함께 있으면 CSS 순서로 갈린다)
  */
-const HEADER_BUTTON =
-  "relative items-center justify-center rounded-full border border-line text-accent transition-colors hover:border-line-strong hover:bg-raised";
-export const HEADER_ICON = `${HEADER_BUTTON} size-9 shrink-0`;
-export const HEADER_PILL = `${HEADER_BUTTON} h-9 gap-1.5 whitespace-nowrap px-3 text-sm font-semibold`;
+const HEADER_BUTTON = "relative items-center justify-center rounded-full border border-line transition-colors hover:border-line-strong hover:bg-raised";
+export const HEADER_ICON = `${HEADER_BUTTON} size-9 shrink-0 text-accent`;
+export const HEADER_ICON_PLAIN = `${HEADER_BUTTON} size-9 shrink-0 text-fg`;
+export const HEADER_PILL = `${HEADER_BUTTON} h-9 gap-1.5 whitespace-nowrap px-3 text-sm font-semibold text-accent`;
 
 type Variant = "primary" | "secondary" | "ghost" | "danger";
 
@@ -69,7 +70,7 @@ export function ExternalButton({
 }
 
 /**
- * 현재 위치 (Story › 영상 처럼). 마지막 칸이 이 페이지다. href 가 없는 칸(Story)은 글자만
+ * 현재 위치 (Library › 영상 처럼). 마지막 칸이 이 페이지다. href 가 없는 칸은 글자만
  */
 export function Breadcrumb({ items, className }: { items: readonly { label: string; href?: string }[]; className?: string }) {
   return (
@@ -103,7 +104,7 @@ export function Breadcrumb({ items, className }: { items: readonly { label: stri
  * 페이지 머리글.
  * - actions: 머리글 맨 아래(가로줄 위)의 버튼 줄. 있으면 아래 여백을 조금 줄인다 (버튼이 가로줄에서 너무 떠 보이지 않게)
  * - location: 제목 위의 현재 위치 (Breadcrumb). 있으면 위 여백을 줄인다
- * - tabs: 머리글 아래 가로줄에 붙는 탭 메뉴 (Story 탭, components/story-header)
+ * - tabs: 머리글 아래 가로줄에 붙는 탭 메뉴 (Library 묶음의 탭, components/story-header)
  */
 export function PageHeader({
   eyebrow,

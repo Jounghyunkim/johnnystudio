@@ -18,14 +18,15 @@ from ..config import Settings
 from ..db import Database, User, utcnow
 from ..listing import page_out, remove_gallery, search_text
 from .files import StoreDirs, remove
-from .models import CATEGORIES, StoreApp, StoreAppPage, StorePublisher, StoreRelease, StoreReport, StoreUpload
+from .models import CATEGORIES, PLATFORMS, StoreApp, StoreAppPage, StoreAppPlatform, StorePublisher, StoreRelease, StoreReport, StoreUpload
 from .scan import scan_file
 
 log = logging.getLogger("johnnystudio.store")
 
 # Store·Showroom 이용약관 판. 약관(content/pages/store-terms.md)을 고칠 때마다 바꾼다. 바꾸면 올리는 회원이 다시 동의한다.
-# 날짜(약관의 updated)를 쓰고, 같은 날 다시 고치면 .2 처럼 붙인다 (2026-11-24.2: Showroom 조항, .3: 운영자가 앱 정보를 고친다, 2026-11-26: 소개 자료·서비스 주소까지)
-TERMS_VERSION = "2026-11-26"
+# 날짜(약관의 updated)를 쓰고, 같은 날 다시 고치면 .2 처럼 붙인다 (2026-11-24.2: Showroom 조항, .3: 운영자가 앱 정보를 고친다, 2026-11-26: 소개 자료·서비스 주소까지,
+# 2026-11-30: 앱 파일 형식을 플랫폼별로 (Android·macOS·Linux, ADR-0020))
+TERMS_VERSION = "2026-11-30"
 UPLOAD_TTL = timedelta(hours=24)
 # 하루 업로드 횟수를 세려고, 다 쓴 업로드 기록도 이틀 동안 남긴다
 USED_UPLOAD_RETENTION = timedelta(days=2)
@@ -99,6 +100,10 @@ def download_path(app: StoreApp, r: StoreRelease) -> str:
     return f"/api/store/apps/{app.code}/releases/{r.id}/download"
 
 
+def platform_out(app: StoreApp) -> dict[str, str]:
+    return {"platform": app.platform, "platform_label": PLATFORMS.get(app.platform, app.platform)}
+
+
 def release_out(r: StoreRelease, private: bool, files_origin: str = "") -> dict[str, Any]:
     meta = r.meta or {}
     path = download_path(r.app, r)
@@ -114,10 +119,15 @@ def release_out(r: StoreRelease, private: bool, files_origin: str = "") -> dict[
         "file_type": r.file_type,
         "arch": r.arch,
         "signed": r.signed,
+        # 서명을 확인할 수 있는 형식인가 (dmg·AppImage·tar 는 확인하지 않는다). 예전 버전(Windows)은 모두 확인했다
+        "signed_known": bool(meta.get("signed_known", True)),
         "is_installer": bool(meta.get("is_installer")),
         "inner_path": meta.get("inner_path") or "",
         "company_name": meta.get("company_name") or "",
         "legal_copyright": meta.get("legal_copyright") or "",
+        # 패키지 이름 (Android applicationId · macOS 번들 ID · deb·rpm 패키지)과 최소 환경 (Android 8.0 이상 등)
+        "bundle_id": meta.get("bundle_id") or "",
+        "min_os": meta.get("min_os") or "",
         "scan": {"status": r.scan_status, "engine": r.scan_engine, "checked_at": iso(r.scanned_at)},
         "created_at": iso(r.created_at),
     }
@@ -146,6 +156,7 @@ def app_out(
     out: dict[str, Any] = {
         "code": app.code,
         "official": official,
+        **platform_out(app),
         "name": app.name,
         "summary": app.summary,
         "description": app.description,
@@ -181,6 +192,7 @@ def card_out(app: StoreApp, publisher: StorePublisher | None, *, official: bool 
     return {
         "code": app.code,
         "official": official,
+        **platform_out(app),
         "name": app.name,
         "summary": app.summary,
         "category": app.category,
@@ -191,6 +203,8 @@ def card_out(app: StoreApp, publisher: StorePublisher | None, *, official: bool 
         "arch": latest.arch,
         "size": latest.size,
         "updated_at": iso(latest.reviewed_at or latest.created_at),
+        # 처음 공개한 때: Life Log 가 작품 파일 없는 공식 앱을 이 날짜에 둔다 (ADR-0022)
+        "published_at": iso(app.published_at),
     }
 
 
@@ -306,6 +320,7 @@ def purge_user(db: Session, settings: Settings, user_id: str) -> None:
         db.execute(update(StoreReport).where(StoreReport.app_id.in_(app_ids)).values(app_id=None))
         db.execute(delete(StoreRelease).where(StoreRelease.app_id.in_(app_ids)))
         db.execute(delete(StoreAppPage).where(StoreAppPage.app_id.in_(app_ids)))
+        db.execute(delete(StoreAppPlatform).where(StoreAppPlatform.app_id.in_(app_ids)))
         db.execute(delete(StoreApp).where(StoreApp.id.in_(app_ids)))
     db.execute(delete(StoreUpload).where(StoreUpload.user_id == user_id))
     db.execute(update(StoreReport).where(StoreReport.reporter_id == user_id).values(reporter_id=None))

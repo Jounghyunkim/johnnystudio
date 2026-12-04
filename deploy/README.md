@@ -1,6 +1,6 @@
 # 배포 가이드: 홈 서버 M8 (nginx + Cloudflare Tunnel)
 
-> **Last Updated**: 2026-11-27
+> **Last Updated**: 2026-12-04
 > **상태**: 서버 설정 전. 도메인이 정해지면 §2 → §3 → §4 순서로 진행한다. 로그인을 쓰지 않을 동안은 §3 을 미뤄도 된다.
 > Store(회원 앱, [ADR-0012](../docs/04_architecture/adr/0012-member-store.md))는 §3 다음에 §3-7 을 한다.
 > 결정 배경: [ADR-0002](../docs/04_architecture/adr/0002-deploy-home-server-nginx.md) (릴리스 + current),
@@ -161,7 +161,7 @@ sudo systemctl restart johnnystudio-api
 1. `https://<도메인>/signup/` 에서 내 주소를 넣는다 → 인증 메일이 온다 (스팸함도 본다)
 2. 메일의 링크를 열고 **계속하기** → 비밀번호를 정한다 → "가입을 마쳤습니다"
 3. 로그아웃한 뒤 `/login/` 에서 이메일 + 비밀번호로 로그인된다. 이때는 메일이 필요 없다
-4. `/login/reset/` 으로 재설정 메일이 오고, 새 비밀번호를 정할 수 있다. `/account/` 에서 비밀번호 변경·로그아웃·탈퇴가 된다
+4. `/login/reset/` 으로 재설정 메일이 오고, 새 비밀번호를 정할 수 있다. `/account/` 에서 로그아웃, `/settings/#account`(설정 › 계정 설정)에서 비밀번호 변경·탈퇴가 된다
 
 ### 3-7. Store (회원 앱 올리기) 1회 설정
 
@@ -220,6 +220,58 @@ JOHNNYSTUDIO_ENV_FILE=/opt/johnnystudio/api.env JOHNNYSTUDIO_FILES_DIR=/opt/john
 - API 서비스 계정이 `/opt/johnnystudio/store` 에 쓸 수 있는 사용자로 돌린다 (§3-7 의 1번)
 - 운영 DB 에는 작품 파일의 **처음 버전**이 들어간다. 개발 DB 에서 올린 새 버전은 운영의 Store 에서 다시 올린다
 - 확인: 로그아웃한 브라우저에서 `/store/` 의 앱마다 '공식' 표시, `/library/` 의 카드가 13개이고 누르면 그 Store 앱·Showroom 서비스 화면으로 간다
+
+### 3-9. Story 영상 (운영자가 올리는 영상, 1회 설정, ADR-0021)
+
+운영자가 `/story/video/` 에서 영상 파일을 올리거나 YouTube 주소를 넣는다. 올리는 사람은 §3-7 의 `JOHNNYSTUDIO_STORE_ADMINS` 와 같다.
+흐름과 결정 배경: [Story 영상 기능 명세](../docs/02_planning/features/story-video.md), [ADR-0021](../docs/04_architecture/adr/0021-story-videos-in-api.md).
+
+```bash
+# 1) 영상 폴더 (API 서비스 계정만 쓴다). 영상 파일이 쌓이므로 디스크 여유를 본다
+sudo install -d -m 750 -o jounghyun-kim -g jounghyun-kim /opt/johnnystudio/story
+df -h /opt/johnnystudio
+
+# 2) nginx 템플릿을 다시 설치한다 (§2-3). 새로 들어 있다 (2026-12-01):
+#    limit_req_zone johnnystudio_story_upload, /api/story/uploads (본문 9m), /api/story/videos (본문 128k, 영상·썸네일은 johnnystudio_media), /_story_videos/ (internal)
+#    sudo nginx -t && sudo systemctl reload nginx
+
+# 3) API 서비스 설정을 다시 설치한다 (ReadWritePaths 에 /opt/johnnystudio/story 가 새로 들어 있다)
+sudo install -m 644 deploy/systemd/johnnystudio-api.service /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl restart johnnystudio-api
+```
+
+확인 (서버 안에서):
+
+```bash
+curl -s -H "Host: $DOMAIN" http://127.0.0.1:8081/api/story/meta    # "video_max_bytes":2147483648 …
+```
+
+1. 운영자 계정으로 `/story/video/` → **영상 넣기** → 짧은 MP4 하나를 올리고 제목·설명을 쓴 뒤 '영상 넣기' → 영상 화면에서 재생된다
+2. 영상 화면에서 원하는 장면에 멈추고 **지금 장면을 썸네일로** → 목록 카드에 그 장면이 보인다
+3. 로그아웃한 브라우저에서 `/story/video/` 에 영상이 보이고 재생·앞뒤로 넘기기(구간 요청)가 된다
+4. 영상 응답 헤더: `curl -sI -H "Host: $DOMAIN" -H "Range: bytes=0-99" http://127.0.0.1:8081/api/story/videos/<코드>/file` →
+   `206`, `content-type: video/mp4`, `content-range: bytes 0-99/…`, `cache-control: private, max-age=86400`, `x-content-type-options: nosniff`
+5. `http://127.0.0.1:8081/_story_videos/<아무 값>` 은 404, 비공개로 돌린 영상의 `…/file` 은 로그아웃한 브라우저에서 404
+6. **영상 넣기 → YouTube 영상**에 YouTube 주소를 넣으면 몇 초 안에 제목·설명·날짜가 채워진다 ([ADR-0023](../docs/04_architecture/adr/0023-youtube-autofill.md)).
+   API 서버가 `https://www.youtube.com` 에 직접 요청한다 (설정·키 없음). 안 채워지면 `journalctl -u johnnystudio-api | grep YouTube` 의 경고를 본다:
+   '페이지 상태 0' 은 서버에서 YouTube 에 닿지 못한 것(방화벽·DNS), 'oEmbed 만 썼다'는 YouTube 영상 페이지의 형식이 바뀐 것이다. 어느 쪽이든 제목·설명을 직접 쓰면 된다
+
+- 백업: `/opt/johnnystudio/story/videos` 와 `thumbs` 를 DB 백업과 함께 `[확인 필요: 주기]`. `uploads/`·`tmp/` 는 백업하지 않는다 (24시간 뒤 지운다)
+- 브라우저가 못 여는 코덱(HEVC .mov 등)은 재생되지 않는다. H.264(MP4)·VP9(WebM)로 올린다
+
+### 3-10. Story 글 (운영자의 손글씨 글, 따로 할 설정 없음, ADR-0024)
+
+운영자가 `/story/article/handwriting/` 에서 손글씨 글꼴 파일(.ttf .otf .woff2, 8MB)을 서체로 올리고 `/story/article/new/` 에서 글을 쓴다. 올리는 사람은 §3-7 의 `JOHNNYSTUDIO_STORE_ADMINS` 와 같다.
+흐름과 결정 배경: [Story 글 기능 명세](../docs/02_planning/features/story-article.md), [ADR-0024](../docs/04_architecture/adr/0024-story-posts-handwriting-font.md).
+
+- **새로 할 설정이 없다** (§3-9 를 마친 서버 기준). 글꼴 파일은 `/opt/johnnystudio/story/fonts` 에 두고(서체를 처음 올릴 때 API 가 만든다, §3-9 의 `ReadWritePaths` 안이다),
+  올리기는 §3-9 의 `/api/story/uploads` location(본문 9m)을 쓰고, 글·글꼴 파일 응답은 `/api/` 기본 location 으로 나간다. nginx·systemd·`api.env` 는 바뀌지 않는다
+- 테이블 `story_fonts`·`story_posts` 는 API 가 시작할 때 만든다 (배포 뒤 `johnnystudio-api` 가 다시 시작되면 생긴다) `[확인 필요: 운영 PostgreSQL 에서]`
+- 글 본문은 3,000자까지다. `/api/` 의 본문 한도(16k) 안에 들어가게 정한 값이라, 한도를 올리려면 `/api/story/posts` location 에 `client_max_body_size` 를 더해야 한다
+- 확인: `curl -s -H "Host: $DOMAIN" http://127.0.0.1:8081/api/story/post-meta` → `"body_max":3000 …`. 운영자 계정으로 내 손글씨 → 서체 올리기 → 글 쓰기 → 로그아웃한 브라우저에서 글이 손글씨로 보인다.
+  글꼴 파일 응답 헤더: `curl -sI -H "Host: $DOMAIN" "http://127.0.0.1:8081/api/story/fonts/<코드>/file"` → `Content-Type: font/ttf`(또는 `font/otf`·`font/woff2`), `X-Content-Type-Options: nosniff`. 공개 글이 쓰지 않는 서체는 로그아웃한 브라우저에서 404
+- **글꼴 파일은 공개된다**: 공개 글과 함께 누구나 내려받을 수 있다. 서명처럼 흉내 내면 안 되는 글씨는 글꼴에 넣지 않는다
+- 백업: `/opt/johnnystudio/story/fonts` 를 DB 백업과 함께 (글은 DB 에, 글꼴 파일은 이 폴더에 있다) `[확인 필요: 주기]`
 
 ## 4. Cloudflare Tunnel 로 공개
 
@@ -315,8 +367,13 @@ install -D -m 644 ~/build/hw-monitor-1.2.0-setup.exe /opt/johnnystudio/files/har
 
 `~/workspace/myclaudeinspector` (GitHub `Jounghyunkim/myclaudeinspector`). Library 작품 `my-claude-inspector`. 웹은 Vercel(`myclaudeinspector.vercel.app`)에도 있고, M8 에서 같은 Supabase 로 하나 더 띄운다 (2026-11-24).
 
-- **앱은 `127.0.0.1:3300` 에서만 듣는다.** `screen` 세션 `MyClaudeInspector` 안에서 `next start` (출시 빌드). Bun 1.3.6 은 `~/.local/bin/bun`
-- **공개는 랭킹·다운로드만.** 대시보드(`/`)·`/trends`·`/learn/…` 은 주소에 적힌 서버 PC 의 폴더를 읽어서, 열면 운영자의 Claude 정보가 보인다.
+- **앱은 `0.0.0.0:3300` 에서 듣는다** (2026-11-28 사용자 결정: `http://124.62.127.119:3300/` 로 바로 열고 **모든 화면을 공개**한다. 대시보드·`/trends`·`/learn` 에 운영자의 Claude 정보와 서버 PC 폴더가 비밀번호 없이 보인다는 것을 알고 골랐다. 그 전에는 `127.0.0.1:3300`).
+  `screen` 세션 `MyClaudeInspector` 안에서 `next start` (출시 빌드). Bun 1.3.6 은 `~/.local/bin/bun`
+  - 바깥에서 닿으려면 방화벽 `sudo ufw allow 3300/tcp` 와 공유기(iptime) 포트포워딩 TCP 3300 → `192.168.0.206:3300` 이 있어야 한다 (2026-11-28 사용자가 둘 다 열었고, 공인 주소로 `/` 200 · `/ranking` 200 을 확인했다)
+  - **로그인한 사람만 대시보드·랭킹** (2026-11-28 사용자 요청, 앱 코드 `lib/supabase/proxy.ts`): 로그인하지 않으면 위쪽 메뉴에 다운로드만 보이고, 첫 화면(`/`)은 `/download` 로, 랭킹·트렌드·자세히 보기·설정은 로그인 화면으로 보낸다. 순위 API(`leaderboard`·`compare`)는 401.
+    회원 가입은 열려 있어서 누구나 가입하면 대시보드(운영자의 Claude 정보)를 볼 수 있다. 이 변경은 M8 의 로컬 빌드에만 들어 있다 (커밋·푸시 전이라 Vercel 에는 없다)
+  - 다시 숨기려면 아래 '다시 띄우기'의 `--hostname 0.0.0.0` 을 `127.0.0.1` 로 바꿔 띄우고 `sudo ufw delete allow 3300/tcp`
+- (아래 nginx 방식은 랭킹·다운로드만 거른 공개다. 2026-11-28 부터는 쓰지 않고 위처럼 포트로 바로 연다) **거른 공개는 랭킹·다운로드만.** 대시보드(`/`)·`/trends`·`/learn/…` 은 주소에 적힌 서버 PC 의 폴더를 읽어서, 열면 운영자의 Claude 정보가 보인다.
   nginx 템플릿 `deploy/nginx/myclaudeinspector.conf` 가 `/ranking`·`/download`·`/auth/login`·`/auth/sign-up`·`/settings`·`/api/ranking/`·빌드 파일만 넘기고 나머지는 404 (첫 화면은 `/ranking` 으로)
 
 다시 띄우기 (코드를 받은 뒤, 또는 M8 을 다시 켠 뒤):
@@ -327,7 +384,7 @@ git pull --ff-only
 ELECTRON_SKIP_BINARY_DOWNLOAD=1 bun install --frozen-lockfile
 NEXT_TELEMETRY_DISABLED=1 bun run build
 screen -S MyClaudeInspector -X quit 2>/dev/null
-screen -dmS MyClaudeInspector bash -c 'cd ~/workspace/myclaudeinspector && NEXT_TELEMETRY_DISABLED=1 exec ./node_modules/.bin/next start --hostname 127.0.0.1 --port 3300'
+screen -dmS MyClaudeInspector bash -c 'cd ~/workspace/myclaudeinspector && NEXT_TELEMETRY_DISABLED=1 export PATH="$HOME/.local/bin:$PATH"; exec ./node_modules/.bin/next start --hostname 0.0.0.0 --port 3300'
 curl -s http://127.0.0.1:3300/api/ranking/metrics | head -c 80
 ```
 

@@ -98,6 +98,13 @@ class Settings:
     # 남이 올린 파일 때문에 포털 도메인이 위험 사이트 경고를 받지 않게 나중에 옮기는 자리다 (ADR-0012). 검토용 내려받기는 옮기지 않는다
     store_files_origin: str = ""
 
+    # ── Story 영상 (운영자가 올린 영상 파일, ADR-0021) ──
+    # 영상 파일·썸네일을 두는 폴더. 운영은 /opt/johnnystudio/story (deploy/README.md §3-9)
+    story_dir: Path = API_DIR / "data" / "story"
+    story_video_max_mb: int = 2048  # 영상 파일 하나
+    # 영상을 nginx 에 맡기는 내부 경로 (X-Accel-Redirect). 비어 있으면 API 가 직접 보낸다 (개발)
+    story_accel_prefix: str = ""
+
     @property
     def production(self) -> bool:
         return self.env == "production"
@@ -122,12 +129,14 @@ class Settings:
             urlsplit(self.store_files_origin).scheme not in {"http", "https"} or _origin(self.store_files_origin) != self.store_files_origin
         ):
             raise ConfigError(f"JOHNNYSTUDIO_STORE_FILES_ORIGIN 은 경로 없는 출처여야 한다 (예: https://dl.example.net): {self.store_files_origin}")
-        if self.store_accel_prefix and not (self.store_accel_prefix.startswith("/") and self.store_accel_prefix.endswith("/")):
-            raise ConfigError(f"JOHNNYSTUDIO_STORE_ACCEL_PREFIX 는 / 로 시작하고 / 로 끝나야 한다: {self.store_accel_prefix}")
+        for name, prefix in (("STORE_ACCEL_PREFIX", self.store_accel_prefix), ("STORY_ACCEL_PREFIX", self.story_accel_prefix)):
+            if prefix and not (prefix.startswith("/") and prefix.endswith("/")):
+                raise ConfigError(f"JOHNNYSTUDIO_{name} 는 / 로 시작하고 / 로 끝나야 한다: {prefix}")
         for name, value in (
             ("STORE_FILE_MAX_MB", self.store_file_max_mb),
             ("STORE_USER_QUOTA_MB", self.store_user_quota_mb),
             ("STORE_DAILY_UPLOADS", self.store_daily_uploads),
+            ("STORY_VIDEO_MAX_MB", self.story_video_max_mb),
         ):
             if value < 1:
                 raise ConfigError(f"JOHNNYSTUDIO_{name} 는 1 이상이어야 한다: {value}")
@@ -153,6 +162,8 @@ class Settings:
             problems.append("운영 DB 는 PostgreSQL 이다 (JOHNNYSTUDIO_DATABASE_URL)")
         if not self.store_dir.is_absolute():
             problems.append("JOHNNYSTUDIO_STORE_DIR 은 절대 경로여야 한다")
+        if not self.story_dir.is_absolute():
+            problems.append("JOHNNYSTUDIO_STORY_DIR 은 절대 경로여야 한다")
         if problems:
             raise ConfigError("운영 설정 오류:\n  - " + "\n  - ".join(problems))
 
@@ -214,6 +225,10 @@ def load_settings(environ: dict[str, str] | None = None) -> Settings:
         # 운영 nginx 의 internal location 과 맞춘다 (deploy/nginx/johnnystudio.conf)
         store_accel_prefix=get("STORE_ACCEL_PREFIX", "/_store_files/" if env == "production" else ""),
         store_files_origin=get("STORE_FILES_ORIGIN").rstrip("/"),
+        story_dir=Path(get("STORY_DIR") or ("/opt/johnnystudio/story" if env == "production" else str(defaults.story_dir))),
+        story_video_max_mb=_int(get("STORY_VIDEO_MAX_MB"), defaults.story_video_max_mb, "STORY_VIDEO_MAX_MB"),
+        # 운영 nginx 의 internal location 과 맞춘다 (deploy/nginx/johnnystudio.conf)
+        story_accel_prefix=get("STORY_ACCEL_PREFIX", "/_story_videos/" if env == "production" else ""),
     )
     settings.validate()
     return settings

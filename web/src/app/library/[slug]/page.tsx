@@ -12,6 +12,7 @@ import { AssetViewer, VIEWER_HEADING } from "@/components/viewers/asset-viewer";
 import { getAsset, getAssets, toSummary } from "@/lib/content";
 import { formatDate } from "@/lib/format";
 import { TYPE_LABELS } from "@/lib/labels";
+import { LIBRARY_CRUMB } from "@/lib/nav";
 import { storyHref, storyKindOf } from "@/lib/story";
 
 export const dynamicParams = false;
@@ -69,15 +70,15 @@ export default async function AssetPage({ params }: Props) {
     .sort((x, y) => y.score - x.score)
     .slice(0, 3)
     .map((x) => toSummary(x.a));
-  // 현재 위치: Story › (영상·사진·글·하드웨어는 그 유형 페이지, 나머지는 Library) › 작품 (ADR-0018)
+  // 현재 위치: Library › (영상·사진·글·하드웨어는 그 유형 페이지 ›) 작품 (ADR-0018 · ADR-0027)
   const kind = storyKindOf(asset.type);
-  const parent = kind ? { href: storyHref(kind), label: TYPE_LABELS[asset.type] } : { href: "/library/", label: "Library" };
+  const parents = kind ? [LIBRARY_CRUMB, { href: storyHref(kind), label: TYPE_LABELS[asset.type] }] : [LIBRARY_CRUMB];
 
   return (
     <article>
       <header className="hero-glow border-b border-line">
         <Container className="py-10 sm:py-14">
-          <Breadcrumb className="mb-8" items={[{ label: "Story" }, parent, { label: asset.title }]} />
+          <Breadcrumb className="mb-8" items={[...parents, { label: asset.title }]} />
 
           <div className="grid items-center gap-10 lg:grid-cols-[1.3fr_1fr]">
             <div>

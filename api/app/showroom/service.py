@@ -54,7 +54,11 @@ class Dirs:
 
 
 def clean_url(raw: str) -> str | None:
-    """서비스 주소: https, 사용자 정보 없음, IP·localhost 아님, 점이 있는 호스트. 맞지 않으면 None"""
+    """서비스 주소: http·https, 사용자 정보 없음, 호스트는 점이 있는 도메인이나 공인 IP 주소. 맞지 않으면 None.
+
+    2026-11-28 부터 http 와 공인 IP 주소도 받는다 (ADR-0019, 그 전에는 https 도메인만).
+    localhost 와 집 안·사내·loopback 같은 공인이 아닌 IP 는 계속 받지 않는다: 그 링크는 방문자 자신의 기기·공유기를 가리킨다.
+    """
     text = raw.strip()
     if not text or len(text) > 500 or any(c.isspace() or ord(c) < 0x20 for c in text):
         return None
@@ -64,17 +68,26 @@ def clean_url(raw: str) -> str | None:
         port = parts.port
     except ValueError:
         return None
-    if parts.scheme.lower() != "https" or not host or parts.username or parts.password:
+    scheme = parts.scheme.lower()
+    if scheme not in ("http", "https") or not host or parts.username or parts.password:
         return None
-    if host == "localhost" or host.endswith(".localhost") or "." not in host.strip("."):
+    if host == "localhost" or host.endswith(".localhost"):
         return None
     try:
-        ipaddress.ip_address(host)
-        return None  # IP 주소는 받지 않는다
+        ip = ipaddress.ip_address(host)
     except ValueError:
-        pass
-    netloc = host.lower() + (f":{port}" if port else "")
-    return urlunsplit(("https", netloc, parts.path or "/", parts.query, ""))
+        ip = None
+    if ip is not None:
+        if not ip.is_global or ip.is_multicast:
+            return None
+        host = f"[{ip.compressed}]" if ip.version == 6 else ip.compressed
+    else:
+        labels = host.strip(".").split(".")
+        # 마지막 칸이 숫자인 호스트(127.1, 0x7f.0.0.1 같은 IP 의 다른 표기)는 받지 않는다. 최상위 도메인은 숫자가 아니다
+        if len(labels) < 2 or labels[-1].isdigit() or labels[-1].startswith("0x"):
+            return None
+    netloc = host + (f":{port}" if port else "")
+    return urlunsplit((scheme, netloc, parts.path or "/", parts.query, ""))
 
 
 def host_of(url: str) -> str:
@@ -123,6 +136,15 @@ def service_out(
     return out
 
 
+def cover_of(svc: ShowroomService) -> dict[str, Any] | None:
+    """목록 카드에 크게 보이는 화면 그림: 소개 자료 그림 모음의 첫 장 (2026-11-28 사용자 요청). 없으면 None (예전 화면 그림은 has_screenshot)"""
+    gallery = svc.page.data.get("gallery") if svc.page and isinstance(svc.page.data, dict) else None
+    for g in gallery or []:
+        if isinstance(g, dict) and g.get("id"):
+            return {"id": g["id"], "caption": g.get("caption", ""), "width": g.get("width"), "height": g.get("height")}
+    return None
+
+
 def card_out(svc: ShowroomService, publisher: StorePublisher | None, *, official: bool = False) -> dict[str, Any]:
     return {
         "code": svc.code,
@@ -135,7 +157,11 @@ def card_out(svc: ShowroomService, publisher: StorePublisher | None, *, official
         "category_label": SERVICE_CATEGORIES.get(svc.category, "기타"),
         "publisher": publisher.display_name if publisher else "",
         "has_icon": svc.has_icon,
+        "has_screenshot": svc.has_screenshot,
+        "cover": cover_of(svc),
         "updated_at": iso(svc.published_at or svc.updated_at),
+        # 처음 공개한 때: Life Log 가 작품 파일 없는 공식 서비스를 이 날짜에 둔다 (ADR-0022)
+        "published_at": iso(svc.published_at),
     }
 
 

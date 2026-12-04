@@ -2,7 +2,7 @@
 
 > 작품·기록·소개 문구를 추가하거나 고치는 방법. 결정 배경은 [ADR-0005](../04_architecture/adr/0005-file-based-content.md).
 > 형식의 정답은 코드에 있다: [web/src/lib/schema.ts](../../web/src/lib/schema.ts)
-> **Last Updated**: 2026-11-27
+> **Last Updated**: 2026-12-05
 
 ## 0. 관리 화면으로 등록하기 (권장)
 
@@ -43,7 +43,7 @@ npm --prefix web run admin -- unpublish my-tool
 | 작품 추가·수정 | `content/assets/<slug>.md` (파일 하나 = 작품 하나, 파일명 = 주소) |
 | Life Log 마일스톤 | `content/lifelog.yaml` |
 | 홈·About·Work with me 문구, 서비스, 연락처 | `content/profile.yaml` |
-| 상단 Story ▾ 의 Blog (바깥 블로그 주소, 새 탭) | `content/profile.yaml` 의 `blog` (ADR-0018) |
+| Library 페이지 머리글의 Blog 탭·바닥글의 Blog (바깥 블로그 주소, 새 탭) | `content/profile.yaml` 의 `blog` (ADR-0018 · ADR-0027) |
 | 홈(랜딩)의 단계·자주 묻는 질문·마지막 안내 | `content/profile.yaml` 의 `landing` (답은 지금 실제로 동작하는 것만 쓴다. 링크는 `/` 로 시작하는 사이트 안 주소) |
 | 개인정보처리방침 같은 문서 페이지 | `content/pages/<slug>.md` (머리말: `title`·`description`·`updated`, 본문 Markdown). 지금 `privacy`·`store-terms` (Store 이용약관의 `updated` 를 바꾸면 `api/app/store/service.py` 의 `TERMS_VERSION` 도 같게) |
 | 작품 이미지 | `web/public/media/<slug>/` (git 에 넣는다) |
@@ -88,7 +88,7 @@ npm --prefix web run admin -- unpublish my-tool
 | `desktop-app` | `downloads` (목록), `requirements`, `microsoftStore` (Microsoft Store 앱 주소 `https://apps.microsoft.com/detail/<제품 ID>`, 선택. 다운로드 패널에 'Microsoft Store에서 받기', Library·Store 카드에 'MS Store' 바로가기), `storeApp` (Store DB 로 옮긴 앱의 코드, ADR-0014. `scripts/import-official.sh` 가 적는다. 있으면 Library 카드는 Store 앱 화면으로 가고 `/library/<slug>/` 는 그리로 넘겨 주기만 한다 (ADR-0015). 설명·새 버전은 Store 에서 고친다. 본문·`downloads` 는 화면에 보이지 않고, `downloads` 는 DB 를 새로 채울 때의 처음 버전으로만 쓴다) | 다운로드 1개 이상, 각각 `size`·`sha256` |
 | `android-app` | `googlePlay` (Google Play 앱 주소 `https://play.google.com/store/apps/details?id=<패키지 이름>`. 설치 패널에 'Google Play에서 받기', Library 카드에 'Google Play' 바로가기), `downloads` (APK 목록, `os: [android]`), `requirements` (예: Android 8.0 이상). Store 는 Windows 앱만 받으므로 설명 페이지는 Library 상세다 ([ADR-0016](../04_architecture/adr/0016-android-app-type.md)) | `googlePlay` 또는 APK 1개 이상, APK 마다 `size`·`sha256` |
 | `web-package` | `playUrl`(샌드박스 주소), `download` | 둘 중 하나 |
-| `video` | `youtubeId` (watch?v= 뒤의 11자) | `youtubeId` |
+| `video` | `youtubeId` (watch?v= 뒤의 11자). **영상은 보통 작품 파일 대신 Story 영상으로 넣는다**: 운영자가 `/story/video/` 의 '영상 넣기'에서 파일을 올리거나 YouTube 주소를 넣고 설명을 쓴다 (빌드·배포 없이 바로 보인다, [ADR-0021](../04_architecture/adr/0021-story-videos-in-api.md)). 작품 파일의 영상은 같은 페이지 아래 '작품 영상'으로 보인다 | `youtubeId` |
 | `gallery` | `photos` (목록: `src`, `alt`, `caption`) | 사진 1장 이상 |
 | `article` | `url`, `source`(블로그 이름) | `url` |
 | `hardware` | `photos`, `youtubeId` | 사진 또는 영상 |
@@ -176,6 +176,17 @@ downloads:                     # APK 를 직접 내려받게 할 때만 (없으�
 ```
 
 작품은 `date` 만 있으면 자동으로 타임라인에 들어간다. 그 작품을 가리키는 마일스톤이 있으면 작품 항목은 따로 넣지 않는다.
+작품 파일 없이 Store·Showroom 화면에서 올린 공식 앱·서비스는 처음 공개한 날(서울 날짜)에, 사이트 화면에서 넣고 공개한 Story 영상은 영상의 날짜에 자동으로 들어간다
+(브라우저에서 목록을 받아 더한다, [ADR-0022](../04_architecture/adr/0022-life-log-official-apps.md)).
+그래서 Store 에 앱을 올렸거나 영상을 넣었다고 `lifelog.yaml` 에 따로 적지 않아도 된다. 시작·이름 변경·이전 같은 이야기만 적는다.
+
+**부모 노드** ([ADR-0025](../04_architecture/adr/0025-life-log-parent-nodes.md)): 어느 기록이 다른 기록에서 갈라졌는지(예: 영상 rev2.0 ← rev1.0)는 파일에 적지 않는다.
+운영자로 로그인해 Life Log 화면(`/log/`)에서 그 기록의 '부모 노드' 버튼으로 고른다. 고르지 않으면 루트(본줄)다. 같은 부모를 고른 기록들은 "OOO에서 갈라진 브랜치" 하나에 시간순으로 놓인다.
+마일스톤의 관계는 날짜와 제목으로 가리키므로, `lifelog.yaml` 에서 날짜나 제목을 고치면 그 마일스톤의 부모·자식 관계가 풀린다 (다시 고른다).
+
+**본줄과 브랜치**: 이름이 같은 작품(대소문자·괄호 속 설명은 보지 않는다)은 가장 먼저 공개한 유형이 본줄이고, 나중에 더한 다른 유형은 그 작품의 본줄에서 갈라진 브랜치로 그려진다
+(예: Pingpong League 웹 서비스 → 안드로이드 앱). 앱과 웹 서비스는 한 줄로 합치지 않는다. 같은 작품으로 잇고 싶으면 Store·Showroom·작품 파일의 이름(괄호 밖)을 같게 하고,
+다른 작품인데 이어지면 이름을 다르게 한다. `asset` 을 단 마일스톤은 그 작품의 본줄에 놓여 브랜치가 갈라지는 곳이 될 수 있다.
 
 ## 5. 초안
 

@@ -1,8 +1,8 @@
 """Store 엔드포인트 (/api/store/, ADR-0012).
 
 누구나 (로그인 없이)
-  GET  /meta                                   분류·신고 사유·한도
-  GET  /apps?q=&category=&sort=new|name        공개된 앱 목록
+  GET  /meta                                   분류·플랫폼(받는 형식)·신고 사유·한도
+  GET  /apps?q=&category=&platform=&sort=new|name   공개된 앱 목록 (platform: windows·android·macos·linux, ADR-0020)
   GET  /apps/{code}                            앱 상세 (공개된 것. 올린 사람·운영자는 검토 중인 것도)
   GET  /apps/{code}/icon                       아이콘 PNG
   GET  /apps/{code}/releases/{id}/download     내려받기 (운영은 nginx 가 보낸다: X-Accel-Redirect)
@@ -12,7 +12,8 @@
   GET  /me · POST /me/publisher                표시 이름·약관 동의, 한도·사용량
   PATCH /me/publisher                          표시 이름만 바꾸기 (이미 정한 회원. 설정 화면, 약관에 다시 동의하지 않는다)
   GET  /me/apps                                내 앱 (상태·반려 사유 포함)
-  POST /uploads → PUT /uploads/{id}?offset= (8MB 조각) → POST /uploads/{id}/complete (분석) → POST /apps 또는 /apps/{code}/releases
+  POST /uploads → PUT /uploads/{id}?offset= (8MB 조각) → POST /uploads/{id}/complete?platform= (분석) → POST /apps 또는 /apps/{code}/releases
+                                               플랫폼(platform)마다 받는 형식이 다르다. 앱의 플랫폼은 만들 때 정하고, 새 버전은 같은 플랫폼 파일만 받는다
   PATCH·DELETE /apps/{code}, DELETE /apps/{code}/releases/{id}
   PUT  /uploads/icons/{code}                   아이콘 바꾸기 (그림 1MB 까지 → 256px PNG 로 다시 그린다.
                                                nginx 의 /api/store/uploads 본문 한도 안에 두려고 이 경로에 있다)
@@ -51,13 +52,16 @@ from ..db import AuthSession, User, utcnow
 from ..listing import GALLERY_MAX, IMAGE_ID, IMAGE_UPLOAD_MAX_BYTES, Gallery, ListingError, PageIn, clean_page, meta_out
 from ..security import ip_hash
 from . import service
-from .analyze import BinaryValidationError, run_icon_isolated, run_isolated, validate_binary
+from .analyze import PLATFORM_EXTENSIONS, BinaryValidationError, run_icon_isolated, run_isolated, validate_binary
 from .files import UPLOAD_ID, new_storage_key, new_upload_id, remove, safe_file_name, sha256_of, write_chunk
 from .models import (
     CATEGORIES,
+    DEFAULT_PLATFORM,
+    PLATFORMS,
     REPORT_REASONS,
     StoreApp,
     StoreAppPage,
+    StoreAppPlatform,
     StorePublisher,
     StoreRelease,
     StoreReport,
@@ -72,7 +76,8 @@ router = APIRouter(prefix="/api/store")
 # 조각 하나의 최대 크기. nginx 의 client_max_body_size(9m)·Cloudflare 요청 한도 아래, Next 개발 서버 프록시(10MB) 아래
 CHUNK_BYTES = 8 * 1024 * 1024
 REPORT_IP_LIMIT = 5
-ARCHES = ("x64", "x86", "arm64", "arm", "anycpu", "neutral", "unknown")
+# universal: 여러 CPU 를 함께 담은 파일 (macOS 유니버설 바이너리, 여러 ABI 의 APK)
+ARCHES = ("x64", "x86", "arm64", "arm", "anycpu", "neutral", "universal", "unknown")
 VERSION = re.compile(r"^[0-9A-Za-z][0-9A-Za-z.+_-]{0,39}$")
 # 운영자로 오해할 수 있는 표시 이름 (운영자 계정은 쓸 수 있다)
 RESERVED_NAMES = ("johnnystudio", "johnny studio", "운영자", "관리자", "admin", "administrator", "moderator")
@@ -207,6 +212,16 @@ def _category(raw: str) -> str:
     return raw
 
 
+def _platform(raw: str) -> str:
+    if raw not in PLATFORMS:
+        raise api_error(status.HTTP_400_BAD_REQUEST, "invalid_field", "플랫폼을 목록(windows·android·macos·linux)에서 골라 주세요.")
+    return raw
+
+
+def _extensions_text(platform: str) -> str:
+    return " ".join(".AppImage" if e == ".appimage" else e for e in PLATFORM_EXTENSIONS[platform])
+
+
 def _arch(raw: str | None, fallback: str) -> str:
     if raw is None:
         return fallback if fallback in ARCHES else "unknown"
@@ -234,10 +249,12 @@ class PublisherIn(BaseModel):
 class UploadStart(BaseModel):
     file_name: str = Field(max_length=400)
     size: int = Field(ge=1)
+    platform: str = Field(default=DEFAULT_PLATFORM, max_length=20)
 
 
 class AppIn(BaseModel):
     upload_id: str = Field(max_length=64)
+    platform: str = Field(default=DEFAULT_PLATFORM, max_length=20)
     name: str = Field(max_length=400)
     summary: str = Field(default="", max_length=800)
     description: str = Field(default="", max_length=40000)
@@ -283,6 +300,8 @@ class ResolveIn(BaseModel):
 def meta(settings: SettingsDep) -> dict[str, Any]:
     return {
         "categories": CATEGORIES,
+        # 플랫폼과 받는 형식 (ADR-0020). 화면의 하위 메뉴·이름은 웹(lib/store-platforms.ts)에 따로 있다
+        "platforms": {p: {"label": label, "extensions": [".AppImage" if e == ".appimage" else e for e in PLATFORM_EXTENSIONS[p]]} for p, label in PLATFORMS.items()},
         "report_reasons": REPORT_REASONS,
         "limits": service.limits_out(settings),
         "chunk_bytes": CHUNK_BYTES,
@@ -300,10 +319,11 @@ def list_apps(
     settings: SettingsDep,
     q: Annotated[str, Query(max_length=100)] = "",
     category: Annotated[str, Query(max_length=40)] = "",
+    platform: Annotated[str, Query(max_length=20)] = "",
     sort: Literal["new", "name"] = "new",
     official: bool = False,
 ) -> dict[str, Any]:
-    """공개된 앱. official=true 면 운영자 계정이 올린 '공식' 앱만 (Library 가 쓴다, ADR-0015)"""
+    """공개된 앱. official=true 면 운영자 계정이 올린 '공식' 앱만 (Library 가 쓴다, ADR-0015). platform 은 그 플랫폼의 앱만 (ADR-0020)"""
     official_owners = service.official_ids(db, settings)
     stmt = (
         select(StoreApp, StorePublisher)
@@ -315,6 +335,10 @@ def list_apps(
         stmt = stmt.where(StoreApp.owner_id.in_(sorted(official_owners)))
     if category in CATEGORIES:
         stmt = stmt.where(StoreApp.category == category)
+    if platform in PLATFORMS:  # 플랫폼 기록이 없는 앱은 Windows
+        stmt = stmt.outerjoin(StoreAppPlatform, StoreAppPlatform.app_id == StoreApp.id).where(
+            func.coalesce(StoreAppPlatform.platform, DEFAULT_PLATFORM) == platform
+        )
     words = service.clean_line(q).lower()
     if words:
         like = f"%{words.replace('%', '').replace('_', '')}%"
@@ -508,10 +532,13 @@ def my_apps(db: DbDep, settings: SettingsDep, session: SessionDep) -> dict[str, 
 def start_upload(body: UploadStart, db: DbDep, settings: SettingsDep, session: SessionDep) -> dict[str, Any]:
     user = _signed_in(db, session)
     _ready_publisher(db, settings, user)
-    name = safe_file_name(body.file_name)
+    platform = _platform(body.platform)
+    name = safe_file_name(body.file_name, tuple(PLATFORM_EXTENSIONS[platform]))
     if name is None:
         raise api_error(
-            status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "bad_type", "올릴 수 있는 형식은 .exe .msi .msix .zip .7z 입니다 (파일 이름 200자까지)."
+            status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            "bad_type",
+            f"{PLATFORMS[platform]} 앱으로 올릴 수 있는 형식은 {_extensions_text(platform)} 입니다 (파일 이름 200자까지).",
         )
     limits = service.limits_out(settings)
     if body.size > limits["file_max_bytes"]:
@@ -587,10 +614,15 @@ def _store_chunk(db: Session, settings: Settings, session: AuthSession, upload_i
 
 
 @router.post("/uploads/{upload_id}/complete")
-def complete_upload(upload_id: str, db: DbDep, settings: SettingsDep, session: SessionDep) -> dict[str, Any]:
-    """다 받은 파일을 분석한다. 확장자와 내용이 다르면 지우고 415"""
+def complete_upload(
+    upload_id: str, db: DbDep, settings: SettingsDep, session: SessionDep, platform: Annotated[str, Query(max_length=20)] = DEFAULT_PLATFORM
+) -> dict[str, Any]:
+    """다 받은 파일을 그 플랫폼의 형식으로 분석한다. 확장자와 내용이 다르면 지우고 415"""
+    platform = _platform(platform)
     u = _own_upload(db, upload_id, session.user_id)
     if u.status == "ready" and u.analysis is not None:
+        if u.analysis.get("platform", DEFAULT_PLATFORM) != platform:
+            raise api_error(status.HTTP_409_CONFLICT, "platform_mismatch", "이미 다른 플랫폼으로 분석한 파일입니다. 처음부터 다시 올려 주세요.")
         return _analysis_out(settings, u)
     d = service.dirs(settings)
     part = d.upload_part(u.id)
@@ -605,10 +637,12 @@ def complete_upload(upload_id: str, db: DbDep, settings: SettingsDep, session: S
         return api_error(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "bad_file", message)
 
     try:
-        file_type = validate_binary(part, u.file_name)  # 앞부분 몇 바이트만 본다 (이 프로세스에서 해도 안전하다)
+        file_type = validate_binary(part, u.file_name, platform)  # 앞·끝 몇 바이트와 zip 목록만 본다 (이 프로세스에서 해도 안전하다)
     except BinaryValidationError as exc:
         raise discard(str(exc)) from None
-    result = run_isolated(part, u.file_name, d.upload_icon(u.id))
+    except (OSError, ValueError):
+        raise discard("파일을 읽을 수 없습니다.") from None
+    result = run_isolated(part, u.file_name, d.upload_icon(u.id), platform)
     if "error" in result:
         raise discard(str(result["error"])[:300])
     icon = d.upload_icon(u.id)
@@ -632,10 +666,15 @@ def complete_upload(upload_id: str, db: DbDep, settings: SettingsDep, session: S
     u.sha256 = sha
     u.status = "ready"
     u.analysis = {
+        "platform": platform,
         "analyzed": analyzed,
         "file_type": file_type,
         "arch": str(result.get("architecture") or "unknown")[:12],
         "signed": bool(result.get("is_signed")),
+        # 분석이 끝나지 않았으면 서명 여부를 모른다 (Windows 는 예전처럼 '서명 없음'으로 둔다)
+        "signed_known": bool(result.get("signed_known", True)) if analyzed else platform == DEFAULT_PLATFORM,
+        "bundle_id": service.clean_line(str(result.get("bundle_id") or ""))[:200],
+        "min_os": service.clean_line(str(result.get("min_os") or ""))[:60],
         "is_installer": bool(result.get("is_installer")),
         "inner_path": str(result.get("inner_path") or "")[:200],
         "product_name": str(result.get("product_name") or "")[:200],
@@ -685,6 +724,17 @@ def _take_upload(db: Session, settings: Settings, upload_id: str, user_id: str) 
     return u
 
 
+def _same_platform(u: StoreUpload, platform: str) -> None:
+    """올린 파일을 분석한 플랫폼과 앱의 플랫폼이 같은가 (Windows 앱에 APK 를 새 버전으로 올리지 못하게)"""
+    analyzed = (u.analysis or {}).get("platform", DEFAULT_PLATFORM)
+    if analyzed != platform:
+        raise api_error(
+            status.HTTP_400_BAD_REQUEST,
+            "platform_mismatch",
+            f"{PLATFORMS.get(analyzed, analyzed)} 파일입니다. {PLATFORMS[platform]} 앱에는 {PLATFORMS[platform]} 파일만 올릴 수 있습니다.",
+        )
+
+
 def _new_release(settings: Settings, app: StoreApp, u: StoreUpload, version: str, notes: str, arch: str | None) -> StoreRelease:
     """업로드 파일을 버전 파일로 옮긴다 (같은 디스크라서 이름만 바뀐다)"""
     d = service.dirs(settings)
@@ -702,7 +752,11 @@ def _new_release(settings: Settings, app: StoreApp, u: StoreUpload, version: str
         file_type=str(analysis.get("file_type") or "exe"),
         arch=_arch(arch, str(analysis.get("arch") or "unknown")),
         signed=bool(analysis.get("signed")),
-        meta={k: analysis.get(k) for k in ("is_installer", "inner_path", "product_name", "company_name", "product_version", "legal_copyright")},
+        meta={
+            k: analysis.get(k)
+            for k in ("is_installer", "inner_path", "product_name", "company_name", "product_version", "legal_copyright", "bundle_id", "min_os", "signed_known")
+            if k in analysis
+        },
         created_at=now,
     )
     app.releases.append(r)
@@ -822,7 +876,9 @@ def create_app(
     notes = _field(body.notes, service.clean_text, "바뀐 점", NOTES_MAX)
     category = _category(body.category)
     version = _version(body.version)
+    platform = _platform(body.platform)
     u = _take_upload(db, settings, body.upload_id, user.id)
+    _same_platform(u, platform)
     now = utcnow()
     code = new_code()
     while db.scalar(select(StoreApp.id).where(StoreApp.code == code)) is not None:
@@ -830,6 +886,7 @@ def create_app(
     app = StoreApp(
         code=code, owner_id=user.id, name=name, summary=summary, description=description, category=category, created_at=now, updated_at=now
     )
+    app.target = StoreAppPlatform(platform=platform)
     db.add(app)
     r = _new_release(settings, app, u, version, notes, body.arch)
     db.commit()
@@ -849,13 +906,14 @@ def add_release(
         raise api_error(status.HTTP_403_FORBIDDEN, "hidden", "운영자가 숨긴 앱에는 새 버전을 올릴 수 없습니다. 운영자에게 문의해 주세요.")
     version = _version(body.version)
     notes = _field(body.notes, service.clean_text, "바뀐 점", NOTES_MAX)
+    u = _take_upload(db, settings, body.upload_id, user.id)
+    _same_platform(u, app.platform)
     same = next((r for r in app.releases if r.version == version), None)
     if same is not None:
         if same.status != "rejected":
             raise api_error(status.HTTP_409_CONFLICT, "duplicate_version", f"{version} 버전이 이미 있습니다. 버전을 올려 주세요.")
         app.releases.remove(same)  # 반려된 같은 버전은 지우고 다시 받는다
         db.flush()
-    u = _take_upload(db, settings, body.upload_id, user.id)
     r = _new_release(settings, app, u, version, notes, body.arch)
     if app.status == "rejected":
         app.status = "pending"  # 다시 검토를 받는다

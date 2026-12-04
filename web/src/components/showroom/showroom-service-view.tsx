@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { useIsClient } from "@/lib/bookmarks";
 import { galleryImageSrc, listingEditHref, pageOf } from "@/lib/listing";
-import { SERVICE_STATUS_LABELS, type ShowroomMeta, type ShowroomService, serviceShotSrc, showroomApi } from "@/lib/showroom";
+import { SERVICE_STATUS_LABELS, type ShowroomMeta, type ShowroomService, isPlainHttp, serviceShotSrc, showroomApi } from "@/lib/showroom";
 import { loadRemote, localDate, parseAppCode, useRemote } from "@/lib/store";
 import { useLocationSearch } from "@/lib/use-location-search";
 
@@ -126,6 +126,10 @@ export function ShowroomServiceView({ librarySlugs }: { librarySlugs: Readonly<R
                   <div className="min-w-0">
                     <p className="font-semibold text-fg">바로 써 보기</p>
                     <p className="mt-1 break-all font-mono text-sm text-fg-subtle">{s.url}</p>
+                    {/* http 주소는 2026-11-28 부터 받는다 (ADR-0019). 주고받는 내용이 암호화되지 않는다고 알린다 */}
+                    {isPlainHttp(s.url) && (
+                      <p className="mt-2 text-xs leading-relaxed text-fg-muted">암호화하지 않는 주소(http)입니다. 비밀번호나 결제 정보는 넣지 마세요.</p>
+                    )}
                   </div>
                   <OpenLink href={s.url} name={s.name} ugc={!s.official} className={buttonClass("primary")}>
                     서비스 열기

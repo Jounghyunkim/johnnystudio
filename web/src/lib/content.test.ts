@@ -304,10 +304,25 @@ describe("Library = JohnnyStudio 가 Store·Showroom 에 올린 것 (ADR-0015, 2
   const read = (file: string) => fs.readFileSync(path.join(process.cwd(), file), "utf8");
 
   it("Library 화면은 Store·Showroom 의 공식 목록(official=true)만 부른다 (회원 앱·서비스는 Store·Showroom 에만)", () => {
-    const browser = read("src/components/library-browser.tsx");
-    expect(browser).toMatch(/storeApi\.list\(OFFICIAL_SEARCH\)/);
-    expect(browser).toMatch(/showroomApi\.list\(OFFICIAL_SEARCH\)/);
-    expect(browser.match(/Api\.list\(/g)).toHaveLength(2);
+    // 부르는 곳은 Library 와 홈의 개수가 함께 쓰는 훅 하나다 (2026-11-29, 두 화면의 개수를 같게)
+    const hook = read("src/components/use-official-assets.ts");
+    expect(hook).toMatch(/storeApi\.list\(OFFICIAL_SEARCH\)/);
+    expect(hook).toMatch(/showroomApi\.list\(OFFICIAL_SEARCH\)/);
+    expect(hook.match(/Api\.list\(/g)).toHaveLength(2);
+    for (const file of ["src/components/library-browser.tsx", "src/components/type-board.tsx"]) {
+      expect([file, /useOfficialAssets\(/.test(read(file)), /Api\.list\(/.test(read(file))]).toEqual([file, true, false]);
+    }
+    // Life Log(페이지·홈의 '최근 기록')도 같은 목록을 받아 Store·Showroom 에만 올린 공식 앱·서비스를 더한다 (ADR-0022, 2026-12-01)
+    const lifeLog = read("src/components/life-log-timeline.tsx");
+    expect([/useOfficialLists\(/.test(lifeLog), /(store|showroom)Api\.list/.test(lifeLog)]).toEqual([true, false]);
+    // 영상은 영상 화면과 같은 목록·캐시. Library·홈의 개수도 같은 훅으로 받는다 (ADR-0026, 2026-12-04)
+    expect(hook).toMatch(/loadRemote\(VIDEO_LIST_KEY, storyApi\.list\)/);
+    expect([/useStoryVideos\(/.test(lifeLog), /storyApi\.list/.test(lifeLog)]).toEqual([true, false]);
+    // 홈의 '영상' 개수는 Library 와 같은 목록에서 센다 (따로 /api/story/count 를 더하면 두 번 센다)
+    expect(read("src/components/type-board.tsx")).not.toMatch(/story:count|storyApi/);
+    for (const file of ["src/app/log/page.tsx", "src/app/page.tsx"]) {
+      expect([file, /<LifeLogTimeline\b/.test(read(file)), /<Timeline\b/.test(read(file))]).toEqual([file, true, false]);
+    }
     expect(read("src/lib/library.ts")).toMatch(/export const OFFICIAL_SEARCH = "\?official=true";/);
     for (const file of ["src/app/library/page.tsx", "src/components/asset-card.tsx", "src/lib/filter.ts"]) {
       expect([file, /@\/lib\/(store|showroom)["']/.test(read(file))]).toEqual([file, false]);

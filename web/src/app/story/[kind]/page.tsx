@@ -1,29 +1,29 @@
-import { ArrowUpRight } from "lucide-react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
 import { AssetGrid } from "@/components/asset-card";
 import { StoryHeader } from "@/components/story-header";
-import { ButtonLink, Container, cx, ExternalButton } from "@/components/ui";
-import { getAssets, getProfile, toSummary } from "@/lib/content";
+import { ButtonLink, Container, cx } from "@/components/ui";
+import { getAssets, toSummary } from "@/lib/content";
 import { TYPE_LABELS } from "@/lib/labels";
-import { STORY_KINDS, storyHref, type StoryKind } from "@/lib/story";
+import { STORY_KINDS_FROM_ASSETS, storyHref, type StoryKind } from "@/lib/story";
 import { TYPE_STYLE } from "@/lib/type-style";
 
 /**
- * Story ▾ 의 유형별 페이지: 영상·사진·글·하드웨어 (ADR-0018).
+ * 유형별 Story 페이지: 사진·하드웨어 (ADR-0018).
  * 작품 파일(content/assets)에서 그 유형만 골라 빌드된 HTML 에 넣는다. 카드를 누르면 그 작품의 Library 상세(설명 페이지)로 간다.
- * 머리글: 현재 위치(Story › 영상)와 Story 탭 (StoryHeader)
+ * 머리글: 현재 위치(Library › 사진)와 Library 묶음의 탭 (StoryHeader, ADR-0027)
+ * 영상은 운영자가 사이트 화면에서 넣는 Story 영상이라 app/story/video/ 가, 글은 손글씨 글이라 app/story/article/ 가 따로 그린다 (ADR-0021 · ADR-0024)
  */
 export const dynamicParams = false;
 
 export function generateStaticParams() {
-  return STORY_KINDS.map((k) => ({ kind: k.slug }));
+  return STORY_KINDS_FROM_ASSETS.map((k) => ({ kind: k.slug }));
 }
 
 type Props = { params: Promise<{ kind: string }> };
 
-const kindOf = (slug: string): StoryKind | undefined => STORY_KINDS.find((k) => k.slug === slug);
+const kindOf = (slug: string): StoryKind | undefined => STORY_KINDS_FROM_ASSETS.find((k) => k.slug === slug);
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const kind = kindOf((await params).kind);
@@ -38,25 +38,11 @@ export default async function StoryKindPage({ params }: Props) {
   const assets = getAssets()
     .filter((a) => a.type === kind.type)
     .map(toSummary);
-  // 글은 바깥 블로그로 이어 준다 (블로그 = Story ▾ 의 Blog)
-  const blog = kind.type === "article" ? getProfile().blog : undefined;
   const Icon = TYPE_STYLE[kind.type].icon;
 
   return (
     <>
-      <StoryHeader
-        current={storyHref(kind)}
-        title={label}
-        description={kind.description}
-        actions={
-          blog && (
-            <ExternalButton href={blog} variant="secondary">
-              Blog 전체 보기
-              <ArrowUpRight aria-hidden="true" className="size-4" />
-            </ExternalButton>
-          )
-        }
-      />
+      <StoryHeader current={storyHref(kind)} title={label} description={kind.description} />
       <Container className="py-12">
         {assets.length > 0 ? (
           <AssetGrid assets={assets} />

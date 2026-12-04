@@ -1,6 +1,6 @@
 "use client";
 
-import { Search, X } from "lucide-react";
+import { Search, Upload, X } from "lucide-react";
 import { useEffect, useId, useMemo, useState } from "react";
 
 import {
@@ -14,26 +14,36 @@ import {
   toStoreSearch,
   useRemote,
 } from "@/lib/store";
+import { type StorePlatform, platformInfo } from "@/lib/store-platforms";
 import type { OfficialStoreApp } from "@/lib/types";
 import { useLocationSearch } from "@/lib/use-location-search";
 
-import { cx } from "../ui";
+import { ButtonLink, cx } from "../ui";
 import { type OfficialTarget, OfficialDeleteDialog, useOfficialDelete } from "./official-delete";
 import { EntryCard } from "./store-cards";
 import { ErrorBox, Loading } from "./store-ui";
 
 /**
  * Store 목록: Library 의 공식 앱(빌드 때 넘겨받아 HTML 에 들어 있다) + 공개된 회원 앱(API).
- * 검색 상태는 주소(?q=&category=&sort=)에 남는다
+ * 검색 상태는 주소(?q=&category=&sort=)에 남는다. platform 이 있으면 그 플랫폼의 앱만 (/store/<플랫폼>/, ADR-0020),
+ * 없으면('전체 앱') 카드에 플랫폼 이름을 함께 보인다. official 은 페이지가 그 플랫폼 것만 골라 넘긴다
  */
 /** librarySlugs: Library 작품과 이어진 앱의 코드 → slug. 즐겨찾기를 Library 카드와 같은 값으로 (ADR-0015) */
-export function StoreBrowser({ official, librarySlugs }: { official: readonly OfficialStoreApp[]; librarySlugs: Readonly<Record<string, string>> }) {
+export function StoreBrowser({
+  official,
+  librarySlugs,
+  platform,
+}: {
+  official: readonly OfficialStoreApp[];
+  librarySlugs: Readonly<Record<string, string>>;
+  platform?: StorePlatform;
+}) {
   const [search, setSearch] = useLocationSearch();
   const query = useMemo(() => parseStoreQuery(search), [search]);
   // 공식 앱(Library 작품) 지우기: 운영자, 개발 서버에서만 (official-delete.tsx)
   const canDeleteOfficial = useOfficialDelete();
   const [deleting, setDeleting] = useState<OfficialTarget | null>(null);
-  const apiSearch = toStoreSearch(query);
+  const apiSearch = toStoreSearch(query, platform);
   const key = `list:${apiSearch}`;
   const list = useRemote<{ apps: StoreCard[] }>(key);
   const meta = useRemote<StoreMeta>("meta");
@@ -134,18 +144,24 @@ export function StoreBrowser({ official, librarySlugs }: { official: readonly Of
               <ul className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
                 {entries.map((e) => (
                   <li key={e.kind === "official" ? `o:${e.app.slug}` : `m:${e.app.code}`}>
-                    <EntryCard entry={e} librarySlugs={librarySlugs} onDeleteOfficial={canDeleteOfficial ? setDeleting : undefined} />
+                    <EntryCard entry={e} librarySlugs={librarySlugs} showPlatform={!platform} onDeleteOfficial={canDeleteOfficial ? setDeleting : undefined} />
                   </li>
                 ))}
               </ul>
             ) : (
               <div className="rounded-card border border-dashed border-line-strong px-6 py-16 text-center">
                 <p className="font-semibold text-fg">{search ? "찾는 앱이 없습니다" : "아직 공개된 앱이 없습니다"}</p>
-                <p className="mt-2 text-sm text-fg-muted">{search ? "다른 검색어를 쓰거나 분류를 풀어 보세요." : "직접 만든 Windows 프로그램이 있다면 첫 앱을 올려 주세요."}</p>
-                {search && (
+                <p className="mt-2 text-sm text-fg-muted">
+                  {search ? "다른 검색어를 쓰거나 분류를 풀어 보세요." : `직접 만든 ${platform ? platformInfo(platform).label : "앱"}이 있다면 첫 앱을 올려 주세요.`}
+                </p>
+                {search ? (
                   <button type="button" onClick={() => setSearch("")} className="mt-6 text-sm font-semibold text-accent hover:underline">
                     모든 앱 보기
                   </button>
+                ) : (
+                  <ButtonLink href={platform ? `/store/new/?platform=${platform}` : "/store/new/"} variant="secondary" className="mt-6">
+                    <Upload aria-hidden="true" className="size-4" />앱 올리기
+                  </ButtonLink>
                 )}
               </div>
             )}

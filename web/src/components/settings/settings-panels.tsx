@@ -1,45 +1,34 @@
 "use client";
 
 /*
- * 설정 화면(/settings/)의 세 칸. 칸의 제목·차례는 빌드된 HTML(app/settings/page.tsx)에 있고, 내용은 브라우저에서 그린다
- * (로그인 상태·이 브라우저의 저장 값·운영자 현황은 빌드할 때 알 수 없다).
- *   UsersPanel     사용자 현황: 내 계정 요약, 운영자에게는 전체 현황(개수만, /api/site/admin/stats)
+ * 설정 화면(/settings/)의 칸 셋 ('계정 설정'은 account-panel.tsx, 메뉴·틀은 settings-shell.tsx). 칸의 제목·차례는 app/settings/page.tsx 에 있고, 내용은 브라우저에서 그린다
+ * (로그인 상태·이 브라우저의 저장 값·운영자 현황은 빌드할 때 알 수 없다). 불러오기는 틀이 한 번만 한다 (viewer.ts).
+ *   UsersPanel     사용자 현황 (운영자만): 전체 현황 대시보드(개수만, /api/site/admin/stats). 부품은 admin-charts.tsx. 회원 한 명씩은 member-list.tsx(회원 목록)
  *   AppPanel       앱 설정: 화면 테마, 로그인 이메일 기억, 운영자에게는 운영 설정(읽기 전용)
  *   GeneralPanel   일반 설정: 브라우저 캐시 지우기, 이 브라우저에 저장된 값 지우기
  */
-import { ClipboardCheck, LoaderCircle, LogIn, RefreshCw, Trash2, UserRound } from "lucide-react";
+import { ClipboardCheck, LoaderCircle, RefreshCw, Trash2, UsersRound } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
-import { loginHref, useSession } from "@/lib/auth";
-import { useBookmarks, useBrowserBookmarkCount, useIsClient } from "@/lib/bookmarks";
+import { useBrowserBookmarkCount, useIsClient } from "@/lib/bookmarks";
+import { periodChange } from "@/lib/chart";
 import { formatBytes } from "@/lib/format";
 import { forgetRememberedEmail, useRememberedEmail } from "@/lib/remember-email";
 import { SERVICE_STATUS_LABELS } from "@/lib/showroom";
 import { type SiteStats, type StoredEntry, clearBrowserCache, removeStored, siteApi, useStoredEntries } from "@/lib/site";
-import { APP_STATUS_LABELS, type StoreMe, loadRemote, localDate, storeApi, useRemote } from "@/lib/store";
+import { APP_STATUS_LABELS, loadRemote, localDate } from "@/lib/store";
 import { useTheme } from "@/lib/theme";
 
 import { ErrorBox, Loading, dialogClass, panelClass } from "../store/store-ui";
 import { ThemeChoice } from "../theme-toggle";
-import { BarRows, type Range, RangePicker, SignupChart, StatusBar } from "./admin-charts";
-import { DisplayName } from "../display-name";
+import { BarRows, ChartCard, Donut, Gauge, KpiTile, type Range, RangePicker, RingTile, SignupChart, WeeklyChange } from "./admin-charts";
 import { ButtonLink, buttonClass, cx } from "../ui";
+import { STATS_KEY, useViewer } from "./viewer";
 
 const MB = 1024 * 1024;
-const STATS_KEY = "site:stats";
-const subheading = "text-sm font-semibold text-fg";
 
-/** 로그인 상태, 내 Store 정보(운영자인가), 운영자 현황. 불러오기는 UsersPanel 이 한 번만 한다 */
-function useViewer() {
-  const session = useSession();
-  const signedIn = session.status === "signed-in";
-  const me = useRemote<StoreMe>(signedIn ? "me" : null);
-  const admin = me?.status === "ready" && me.data.admin;
-  const stats = useRemote<SiteStats>(admin ? STATS_KEY : null);
-  return { session, signedIn, me, admin, stats };
-}
-
-function Rows({ rows }: { rows: [string, ReactNode][] }) {
+/** 이름 · 값 줄 목록 ('계정 설정'의 내 계정 카드도 쓴다) */
+export function Rows({ rows }: { rows: [string, ReactNode][] }) {
   return (
     <dl className="divide-y divide-line">
       {rows.map(([label, value]) => (
@@ -52,38 +41,37 @@ function Rows({ rows }: { rows: [string, ReactNode][] }) {
   );
 }
 
-/** 통계 타일: 이름 · 값(쉼표 묶음) · 덧붙임 */
-function Stat({ label, value, note }: { label: string; value: number; note?: string }) {
-  return (
-    <div className="rounded-xl border border-line bg-canvas px-4 py-3">
-      <dt className="text-xs font-medium text-fg-subtle">{label}</dt>
-      <dd className="mt-1 text-2xl font-semibold tracking-tight text-fg">{value.toLocaleString("ko-KR")}</dd>
-      {note && <dd className="mt-0.5 text-xs text-fg-subtle">{note}</dd>}
-    </div>
-  );
-}
-
 // ── 사용자 현황 ──
+// 배치 (2026-11-28 사용자가 준 참고 그림, KPI 대시보드): 맨 위 한 줄에 기간 고르기·새로 읽기·검토 화면,
+// 넓은 화면(xl)은 왼쪽 세로 한 줄에 KPI 칸 여섯, 오른쪽 세 칸 격자에 차트 카드. 좁아지면 KPI 칸이 위에 2~3칸씩, 차트는 2칸·1칸으로.
 
 function AdminStats() {
   const { stats } = useViewer();
   const [busy, setBusy] = useState(false);
+  const [range, setRange] = useState<Range>(30);
   const reload = async () => {
     setBusy(true);
     await loadRemote(STATS_KEY, siteApi.stats);
     setBusy(false);
   };
   return (
-    <div className={panelClass}>
+    <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h3 className="text-base font-semibold text-fg">
-          전체 현황 <span className="text-sm font-normal text-fg-subtle">(운영자에게만 보입니다)</span>
-        </h3>
+        {/* 기간은 가입 추이에만 걸린다 (나머지는 '지금 기준') */}
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <RangePicker value={range} onChange={setRange} />
+          <span className="text-xs text-fg-subtle">가입 추이 기간 · 날짜는 한국 시간</span>
+        </div>
         <div className="flex flex-wrap gap-2">
           <button type="button" onClick={reload} disabled={busy} className={cx(buttonClass("ghost", "sm"), "disabled:opacity-60")}>
             <RefreshCw aria-hidden="true" className={cx("size-4", busy && "animate-spin")} />
             새로 읽기
           </button>
+          {/* 같은 화면의 다른 메뉴: <a> 로 #조각만 바꾼다 (hashchange 로 메뉴가 바뀐다, settings-shell.tsx) */}
+          <a href="#members" className={buttonClass("ghost", "sm")}>
+            <UsersRound aria-hidden="true" className="size-4" />
+            회원 목록
+          </a>
           <ButtonLink href="/store/manage/" variant="ghost" size="sm">
             <ClipboardCheck aria-hidden="true" className="size-4" />
             검토 화면
@@ -91,15 +79,11 @@ function AdminStats() {
         </div>
       </div>
       {!stats || stats.status === "loading" ? (
-        <div className="mt-4">
-          <Loading />
-        </div>
+        <Loading />
       ) : stats.status === "error" ? (
-        <div className="mt-4">
-          <ErrorBox error={stats.error} title="현황을 불러오지 못했습니다" />
-        </div>
+        <ErrorBox error={stats.error} title="현황을 불러오지 못했습니다" />
       ) : (
-        <AdminStatsBody s={stats.data} />
+        <AdminStatsBody s={stats.data} range={range} busy={busy} />
       )}
     </div>
   );
@@ -108,151 +92,72 @@ function AdminStats() {
 const RECENCY_LABELS = { today: "오늘", week: "1~6일 전", month: "7~29일 전", older: "30일 이상 전" } as const;
 const STATUS_TONES = { published: "good", pending: "warn", rejected: "bad", hidden: "neutral" } as const;
 
-/** 상태별 개수 → 상태 막대 칸 (공개 · 검토 대기 · 반려 · 숨김 순서, 색은 상태 색) */
+/** 상태별 개수 → 도넛 조각 (공개 · 검토 대기 · 반려 · 숨김 순서, 색은 상태 색) */
 function statusParts(counts: Record<string, number>, labels: Record<string, string>) {
   return (Object.keys(STATUS_TONES) as (keyof typeof STATUS_TONES)[]).map((key) => ({ key, label: labels[key] ?? key, value: counts[key] ?? 0, tone: STATUS_TONES[key] }));
 }
 
-const chartCard = "rounded-xl border border-line bg-canvas p-4 sm:p-5";
-
-function AdminStatsBody({ s }: { s: SiteStats }) {
+function AdminStatsBody({ s, range, busy }: { s: SiteStats; range: Range; busy: boolean }) {
   const u = s.users;
   const t = s.trends;
-  const [range, setRange] = useState<Range>(30);
+  const month = periodChange(t.signups, 30);
+  const todo = s.store.releases_pending + s.store.reports_open + s.showroom.reports_open;
+  const n = (v: number) => v.toLocaleString("ko-KR");
   return (
-    <div className="mt-5 space-y-8">
-      <div className="space-y-4">
-        <h4 className={subheading}>회원</h4>
-        <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <Stat label="전체 회원" value={u.total} />
-          <Stat label="최근 7일 가입" value={u.new_7d} />
-          <Stat label="최근 30일 가입" value={u.new_30d} />
-          <Stat label="최근 24시간에 들른 회원" value={u.active_24h} note="로그인한 채 들른 회원" />
+    // 새로 읽는 동안 앞의 값을 흐리게 둔다 (화면이 비었다 다시 차지 않게)
+    <div aria-busy={busy} className={cx("space-y-3 transition-opacity", busy && "opacity-60")}>
+      <div className="grid gap-3 xl:grid-cols-[13rem_minmax(0,1fr)]">
+        {/* 넓은 화면에서는 KPI 칸이 차트 칸보다 짧아 따라 내려온다 (설정 메뉴와 같은 top-24) */}
+        <dl aria-label="주요 숫자" className="grid grid-cols-2 content-start gap-3 sm:grid-cols-3 xl:sticky xl:top-24 xl:grid-cols-1 xl:self-start">
+          <KpiTile label="전체 회원" value={u.total} delta={{ value: u.new_7d, label: "최근 7일 가입" }} />
+          <KpiTile label="최근 30일 가입" value={u.new_30d} delta={month.diff === null ? null : { value: month.diff, label: "앞선 30일 대비" }} />
+          <RingTile label="최근 7일 로그인" part={u.login_7d} total={u.total} unit="명" />
+          <KpiTile label="최근 24시간에 들른 회원" value={u.active_24h} note="로그인한 채 들른 회원" />
+          <KpiTile label="Store 올리는 회원" value={s.store.publishers} note={`이용 제한 ${n(s.store.blocked)}명`} />
+          <KpiTile label="처리할 일" value={todo} unit="건" note={`검토 대기 ${n(s.store.releases_pending)} · Store 신고 ${n(s.store.reports_open)} · Showroom 신고 ${n(s.showroom.reports_open)}`} />
         </dl>
-        <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <Stat label="로그인이 유지된 회원" value={u.signed_in} note="기기가 여럿이면 한 번만 셉니다" />
-          <Stat label="최근 7일 로그인" value={u.login_7d} />
-          <Stat label="비밀번호를 정한 회원" value={u.with_password} note="나머지는 메일 링크로만 로그인" />
-        </dl>
-        {/* 기간은 아래 가입 추이에 걸린다 (나머지 차트는 '지금 기준') */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <RangePicker value={range} onChange={setRange} />
-          <span className="text-xs text-fg-subtle">날짜는 한국 시간 기준</span>
-        </div>
-        <div className={chartCard}>
-          <SignupChart trends={t} range={range} />
-        </div>
-        <div className={chartCard}>
-          <BarRows
-            title="마지막 로그인"
-            note="지금 기준 · 회원마다 가장 최근 로그인"
-            unit="명"
-            rows={t.login_recency.map((r) => ({ key: r.key, label: RECENCY_LABELS[r.key], value: r.count }))}
-          />
+        {/* dense: 2칸일 때 넓은 카드 앞의 빈 칸을 뒤의 작은 카드가 채운다 */}
+        <div className="grid grid-flow-row-dense content-start gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          <ChartCard title="가입 추이" note="하루 가입 수" className="sm:col-span-2 xl:col-span-3">
+            <SignupChart trends={t} range={range} />
+          </ChartCard>
+          <ChartCard title="마지막 로그인" note="회원마다 가장 최근 로그인 · 지금 기준">
+            <BarRows unit="명" rows={t.login_recency.map((r) => ({ key: r.key, label: RECENCY_LABELS[r.key], value: r.count }))} />
+          </ChartCard>
+          <ChartCard title="Store 앱 상태" note="회원 앱 (모든 플랫폼) · 지금 기준">
+            <Donut label="Store 앱 상태" unit="개" parts={statusParts(s.store.apps, APP_STATUS_LABELS)} />
+          </ChartCard>
+          <ChartCard title="로그인 유지" note="로그인이 살아 있는 회원">
+            <Gauge label="로그인 유지" part={u.signed_in} total={u.total} unit="명" note="기기가 여럿이면 한 번만 셉니다" />
+          </ChartCard>
+          <ChartCard title="주별 가입 증감" note="앞 주 대비 · 최근 11주" className="sm:col-span-2">
+            <WeeklyChange trends={t} />
+          </ChartCard>
+          <ChartCard title="비밀번호를 정한 회원" note="나머지는 메일 링크로만 로그인">
+            <Gauge label="비밀번호를 정한 회원" part={u.with_password} total={u.total} unit="명" />
+          </ChartCard>
+          <ChartCard title="내려받기가 많은 앱" note="공개된 앱 · 지금까지" className="sm:col-span-2">
+            <BarRows unit="번" rows={t.top_downloads.map((a) => ({ key: a.code, label: a.name, value: a.count }))} />
+          </ChartCard>
+          <ChartCard title="Showroom 서비스 상태" note="회원 웹 서비스 · 지금 기준" className="sm:col-span-2 xl:col-span-1">
+            <Donut label="Showroom 서비스 상태" unit="개" parts={statusParts(s.showroom.services, SERVICE_STATUS_LABELS)} />
+          </ChartCard>
         </div>
       </div>
-      <div className="space-y-4">
-        <h4 className={subheading}>Store (회원 Windows 앱)</h4>
-        <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <Stat label="올리는 회원" value={s.store.publishers} note={`이용 제한 ${s.store.blocked.toLocaleString("ko-KR")}명`} />
-          <Stat label="검토 대기 버전" value={s.store.releases_pending} />
-          <Stat label="처리할 신고" value={s.store.reports_open} />
-        </dl>
-        <div className="grid gap-4 lg:grid-cols-2">
-          <div className={chartCard}>
-            <StatusBar title="앱 상태 (지금 기준)" parts={statusParts(s.store.apps, APP_STATUS_LABELS)} />
-          </div>
-          <div className={chartCard}>
-            <BarRows title="내려받기가 많은 앱" note="공개된 앱 · 지금까지" unit="번" rows={t.top_downloads.map((a) => ({ key: a.code, label: a.name, value: a.count }))} />
-          </div>
-        </div>
-      </div>
-      <div className="space-y-4">
-        <h4 className={subheading}>Showroom (회원 웹 서비스)</h4>
-        <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <Stat label="처리할 신고" value={s.showroom.reports_open} />
-        </dl>
-        <div className={chartCard}>
-          <StatusBar title="서비스 상태 (지금 기준)" parts={statusParts(s.showroom.services, SERVICE_STATUS_LABELS)} />
-        </div>
-      </div>
-      <p className="text-xs text-fg-subtle">개수만 보여 줍니다 (회원 이메일은 보이지 않습니다). {localDate(s.generated_at, true)} 기준.</p>
+      <p className="text-xs text-fg-subtle">
+        이 대시보드는 개수만 보여 줍니다. 회원 한 명씩(이메일·로그인·올린 앱)은{" "}
+        <a href="#members" className="text-fg-muted underline underline-offset-4 hover:text-fg">
+          회원 목록
+        </a>
+        에서 봅니다. {localDate(s.generated_at, true)} 기준.
+      </p>
     </div>
   );
 }
 
+/** '사용자 현황' 칸: 운영자 전체 현황. 틀(settings-shell.tsx)이 운영자에게만 이 칸을 보인다. 내 계정 카드는 '계정 설정'으로 옮겼다 (2026-11-28) */
 export function UsersPanel() {
-  const isClient = useIsClient();
-  const { session, signedIn, me, admin } = useViewer();
-  const { slugs, place, status } = useBookmarks();
-
-  useEffect(() => {
-    if (signedIn) void loadRemote("me", storeApi.me);
-  }, [signedIn]);
-  useEffect(() => {
-    if (admin) void loadRemote(STATS_KEY, siteApi.stats);
-  }, [admin]);
-
-  if (!isClient || session.status === "loading") return <Loading>로그인 상태를 확인하는 중입니다…</Loading>;
-  if (session.status === "unavailable") {
-    return <ErrorBox error={{ ok: false, status: 0, code: "unavailable", message: "회원 서버에 연결할 수 없습니다. 잠시 뒤 다시 시도해 주세요." }} />;
-  }
-  if (session.status === "signed-out") {
-    return (
-      <div className={panelClass}>
-        <p className="font-semibold text-fg">로그인하지 않았습니다</p>
-        <p className="mt-2 text-sm text-fg-muted">
-          로그인하면 내 계정 현황을 봅니다. 이 브라우저의 즐겨찾기는 {slugs.length}개이고, 로그인하면 계정으로 옮겨 다른 브라우저에서도 볼 수 있습니다.
-        </p>
-        <div className="mt-4">
-          <ButtonLink href={loginHref("/settings/")} size="sm">
-            <LogIn aria-hidden="true" className="size-4" />
-            로그인
-          </ButtonLink>
-        </div>
-      </div>
-    );
-  }
-
-  const user = session.user;
-  return (
-    <div className="space-y-5">
-      <div className={panelClass}>
-        <h3 className="flex items-center gap-2 text-base font-semibold text-fg">
-          <UserRound aria-hidden="true" className="size-4 text-fg-subtle" />내 계정
-        </h3>
-        <div className="mt-4">
-          <Rows
-            rows={[
-              ["이메일", user.email],
-              ["표시 이름", <DisplayName key="name" me={me} />],
-              ["가입한 날", localDate(user.created_at)],
-              ["마지막 로그인", localDate(user.last_login_at, true)],
-              ["로그인 방법", user.has_password ? "이메일 + 비밀번호, 메일 링크" : "메일 링크 (비밀번호를 정하지 않았습니다)"],
-              ["권한", me?.status === "ready" ? (admin ? "운영자" : "회원") : "…"],
-              ["즐겨찾기 (계정에 저장)", place === "account" && status === "ready" ? `${slugs.length}개` : status === "error" ? "불러오지 못했습니다" : "…"],
-            ]}
-          />
-        </div>
-        <div className="mt-5 flex flex-wrap gap-2">
-          <ButtonLink href="/account/" variant="secondary" size="sm">
-            계정 관리
-          </ButtonLink>
-          <ButtonLink href="/studio/" variant="ghost" size="sm">
-            My Studio
-          </ButtonLink>
-          <ButtonLink href="/store/mine/" variant="ghost" size="sm">
-            내 앱
-          </ButtonLink>
-          <ButtonLink href="/showroom/mine/" variant="ghost" size="sm">
-            내 서비스
-          </ButtonLink>
-        </div>
-      </div>
-      {me?.status === "error" && <ErrorBox error={me.error} title="Store 정보를 불러오지 못했습니다" />}
-      {admin && <AdminStats />}
-    </div>
-  );
+  return useViewer().admin ? <AdminStats /> : null;
 }
 
 // ── 앱 설정 ──

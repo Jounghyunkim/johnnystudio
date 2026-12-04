@@ -38,7 +38,7 @@ function SubmitForm({ meta }: { meta: ShowroomMeta }) {
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (!looksLikeServiceUrl(draft.url)) return setError("서비스 주소는 https:// 로 시작하는 도메인 주소여야 합니다.");
+    if (!looksLikeServiceUrl(draft.url)) return setError("서비스 주소는 http:// 나 https:// 로 시작하는 도메인 또는 공인 IP 주소여야 합니다 (localhost·집 안·사내 주소는 안 됩니다).");
     setError(null);
     setBusy("등록하는 중");
     const r = await showroomApi.create({ name: draft.name, url: draft.url, summary: draft.summary, description: draft.description, category: draft.category });

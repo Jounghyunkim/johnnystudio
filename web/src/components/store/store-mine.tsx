@@ -17,7 +17,9 @@ import {
   localDate,
   storeApi,
   useRemote,
+  platformOf,
 } from "@/lib/store";
+import { platformInfo } from "@/lib/store-platforms";
 
 import { listingEditHref } from "@/lib/listing";
 
@@ -43,7 +45,7 @@ function AppRow({ app, onEdit, onDelete }: { app: StoreApp; onEdit: () => void; 
             {app.status === "published" && !app.public && <Pill tone="warn">목록에 안 보임</Pill>}
           </h2>
           <p className="mt-1 text-sm text-fg-subtle">
-            {app.category_label} · 내려받기 {app.download_count ?? 0}번 · {localDate(app.created_at)} 등록
+            {platformInfo(platformOf(app)).short} · {app.category_label} · 내려받기 {app.download_count ?? 0}번 · {localDate(app.created_at)} 등록
           </p>
           {app.status_reason && <p className="mt-2 text-sm text-danger">사유: {app.status_reason}</p>}
         </div>

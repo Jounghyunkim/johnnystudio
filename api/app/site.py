@@ -7,23 +7,27 @@
 운영자 (JOHNNYSTUDIO_STORE_ADMINS)
   GET  /admin/stats     회원·Store·Showroom 현황(개수만)과 운영 설정(비밀값 제외, 읽기 전용).
                         trends: 최근 90일 하루 가입 수(한국 시간 날짜), 마지막 로그인 분포, 내려받기가 많은 앱 (설정 화면의 차트)
+  GET  /admin/users     회원 목록 (설정 > 회원 목록). ?q= 이메일·표시 이름 일부, ?sort=joined|login|email, ?page= (50명씩)
+  GET  /admin/users/{id}  회원 한 명: 위 값 + 로그인한 기기(세션)·올린 앱·서비스·최근 24시간 로그인 실패 수
 
-현황은 개수만 낸다. 회원 이메일 목록은 내지 않는다 (개인정보처리방침: 이메일은 운영자가 검토·신고 처리에만 쓴다).
+현황(/admin/stats)은 개수만 낸다. 회원 한 명씩(이메일 포함)은 운영자에게만 /admin/users 로 낸다 (2026-11-28 사용자 결정,
+개인정보처리방침 '운영자는 회원 관리에 이메일을 본다'). 비밀번호 해시·세션 토큰·IP 변환값·즐겨찾기 내용은 내지 않는다 (즐겨찾기는 개수만).
+읽기만 한다: 이용 제한은 Store 검토 화면(/store/manage/)에서 한다.
 운영 설정은 환경 변수(api.env, 개발은 api/.env.local)가 원본이라 이 화면에서 바꾸지 않는다 (app/config.py).
 """
 
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
-from typing import Any
+from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Response, status
-from sqlalchemy import func, select
+from fastapi import APIRouter, Query, Response, status
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 from sqlalchemy.sql import Select
 
-from .auth import DbDep, SettingsDep
-from .db import AuthSession, User, utcnow
+from .auth import DbDep, SettingsDep, api_error
+from .db import AuthSession, Bookmark, LoginFailure, User, utcnow
 from .showroom.models import SERVICE_STATUSES, ShowroomReport, ShowroomService
 from .store import service as store
 from .store.models import APP_STATUSES, StoreApp, StorePublisher, StoreRelease, StoreReport
@@ -35,6 +39,14 @@ router = APIRouter(prefix="/api/site")
 TREND_DAYS = 90
 KST = timezone(timedelta(hours=9))  # 날짜는 한국 시간으로 나눈다 (사이트를 쓰는 곳)
 TOP_DOWNLOADS = 8
+MEMBER_PAGE = 50
+MemberSort = Literal["joined", "login", "email"]
+# 같은 값이면 id 로 차례를 고정한다 (쪽을 넘겨도 회원이 겹치거나 빠지지 않게)
+MEMBER_ORDER = {
+    "joined": (User.created_at.desc(), User.id),
+    "login": (User.last_login_at.desc(), User.id),
+    "email": (func.lower(User.email), User.id),
+}
 
 
 def _kst_day(value: datetime) -> date:
@@ -146,4 +158,133 @@ def admin_stats(db: DbDep, settings: SettingsDep, session: SessionDep) -> dict[s
             "daily_uploads": settings.store_daily_uploads,
             "terms_version": store.TERMS_VERSION,
         },
+    }
+
+
+# ── 회원 목록 (운영자) ──
+
+
+def _like(q: str) -> str:
+    """LIKE 의 와일드카드(% _)와 \\ 를 글자 그대로 찾게 바꾼다"""
+    return "%" + q.lower().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+
+
+def _member_counts(db: Session, ids: list[str], now: datetime) -> dict[str, dict[str, Any]]:
+    """회원마다: 로그인이 살아 있는 기기(세션) 수와 마지막 사용, 앱·서비스 수(전체·공개), 즐겨찾기 수. 회원 수와 관계없이 쿼리 넷"""
+    out: dict[str, dict[str, Any]] = {
+        i: {"devices": 0, "last_seen_at": None, "apps": {"total": 0, "published": 0}, "services": {"total": 0, "published": 0}, "bookmarks": 0} for i in ids
+    }
+    if not ids:
+        return out
+    live = (
+        select(AuthSession.user_id, func.count(), func.max(AuthSession.last_seen_at))
+        .where(AuthSession.user_id.in_(ids), AuthSession.expires_at > now)
+        .group_by(AuthSession.user_id)
+    )
+    for uid, k, seen in db.execute(live).all():
+        out[uid]["devices"] = int(k)
+        out[uid]["last_seen_at"] = seen
+    for model, key in ((StoreApp, "apps"), (ShowroomService, "services")):
+        owned = select(model.owner_id, model.status, func.count()).where(model.owner_id.in_(ids)).group_by(model.owner_id, model.status)
+        for uid, st, k in db.execute(owned).all():
+            out[uid][key]["total"] += int(k)
+            if st == "published":
+                out[uid][key]["published"] += int(k)
+    for uid, k in db.execute(select(Bookmark.user_id, func.count()).where(Bookmark.user_id.in_(ids)).group_by(Bookmark.user_id)).all():
+        out[uid]["bookmarks"] = int(k)
+    return out
+
+
+def _member(u: User, p: StorePublisher | None, counts: dict[str, Any], admins: frozenset[str]) -> dict[str, Any]:
+    return {
+        "id": u.id,
+        "email": u.email,
+        # Store·Showroom 에 처음 올릴 때 정하는 표시 이름 (헤더·계정 화면도 같은 값). 정하지 않았으면 null
+        "display_name": p.display_name if p else None,
+        "admin": u.email.lower() in admins,
+        "created_at": store.iso(u.created_at),
+        "last_login_at": store.iso(u.last_login_at),
+        "has_password": u.password_hash is not None,
+        "blocked": p is not None and p.blocked_at is not None,
+        **counts,
+        "last_seen_at": store.iso(counts["last_seen_at"]),
+    }
+
+
+@router.get("/admin/users")
+def admin_users(
+    db: DbDep,
+    settings: SettingsDep,
+    session: SessionDep,
+    q: Annotated[str, Query(max_length=100)] = "",
+    sort: MemberSort = "joined",
+    page: Annotated[int, Query(ge=1, le=100_000)] = 1,
+) -> dict[str, Any]:
+    _admin(db, settings, session)
+    now = utcnow()
+    stmt = select(User, StorePublisher).outerjoin(StorePublisher, StorePublisher.user_id == User.id)
+    q = q.strip()
+    if q:
+        pattern = _like(q)
+        stmt = stmt.where(or_(func.lower(User.email).like(pattern, escape="\\"), func.lower(StorePublisher.display_name).like(pattern, escape="\\")))
+    matched = _count(db, select(func.count()).select_from(stmt.subquery()))
+    rows = db.execute(stmt.order_by(*MEMBER_ORDER[sort]).limit(MEMBER_PAGE).offset((page - 1) * MEMBER_PAGE)).all()
+    counts = _member_counts(db, [u.id for u, _ in rows], now)
+    return {
+        "generated_at": store.iso(now),
+        "total": _count(db, select(func.count()).select_from(User)),
+        "matched": matched,
+        "page": page,
+        "page_size": MEMBER_PAGE,
+        "items": [_member(u, p, counts[u.id], settings.store_admins) for u, p in rows],
+    }
+
+
+@router.get("/admin/users/{user_id}")
+def admin_user(user_id: str, db: DbDep, settings: SettingsDep, session: SessionDep) -> dict[str, Any]:
+    _admin(db, settings, session)
+    now = utcnow()
+    u = db.get(User, user_id)
+    if u is None:
+        raise api_error(status.HTTP_404_NOT_FOUND, "not_found", "회원을 찾을 수 없습니다. 탈퇴했을 수 있습니다.")
+    p = db.get(StorePublisher, user_id)
+    sessions = db.scalars(
+        select(AuthSession).where(AuthSession.user_id == user_id, AuthSession.expires_at > now).order_by(AuthSession.last_seen_at.desc(), AuthSession.id.desc())
+    ).all()
+    # 열만 고른다 (앱 전체를 읽으면 버전·소개 자료까지 함께 읽는다)
+    apps = db.execute(
+        select(StoreApp.code, StoreApp.name, StoreApp.status, StoreApp.download_count, StoreApp.created_at, StoreApp.published_at)
+        .where(StoreApp.owner_id == user_id)
+        .order_by(StoreApp.created_at.desc(), StoreApp.id.desc())
+    ).all()
+    services = db.execute(
+        select(ShowroomService.code, ShowroomService.name, ShowroomService.url, ShowroomService.status, ShowroomService.created_at, ShowroomService.published_at)
+        .where(ShowroomService.owner_id == user_id)
+        .order_by(ShowroomService.created_at.desc(), ShowroomService.id.desc())
+    ).all()
+    failures = _count(db, select(func.count()).select_from(LoginFailure).where(LoginFailure.email == u.email, LoginFailure.created_at >= now - timedelta(hours=24)))
+    return {
+        "generated_at": store.iso(now),
+        "member": _member(u, p, _member_counts(db, [user_id], now)[user_id], settings.store_admins),
+        "password_changed_at": store.iso(u.password_changed_at),
+        "login_failures_24h": failures,
+        "publisher": None
+        if p is None
+        else {
+            "display_name": p.display_name,
+            "terms_version": p.terms_version,
+            "agreed_at": store.iso(p.agreed_at),
+            "blocked_at": store.iso(p.blocked_at),
+            "blocked_reason": p.blocked_reason,
+        },
+        # 세션의 마지막 사용 시각은 1시간 단위로만 고친다 (app/auth.py LAST_SEEN_RESOLUTION). 접속 IP·기기 이름은 저장하지 않는다
+        "sessions": [
+            {"method": x.method, "created_at": store.iso(x.created_at), "last_seen_at": store.iso(x.last_seen_at), "expires_at": store.iso(x.expires_at)} for x in sessions
+        ],
+        "apps": [
+            {"code": c, "name": n, "status": st, "downloads": int(d), "created_at": store.iso(cr), "published_at": store.iso(pub)} for c, n, st, d, cr, pub in apps
+        ],
+        "services": [
+            {"code": c, "name": n, "url": url, "status": st, "created_at": store.iso(cr), "published_at": store.iso(pub)} for c, n, url, st, cr, pub in services
+        ],
     }

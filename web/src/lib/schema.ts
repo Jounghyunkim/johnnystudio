@@ -215,7 +215,7 @@ export const Profile = z.strictObject({
     note: z.string().optional(),
   }),
   links: z.array(Link).default([]),
-  /** 바깥 블로그 주소. 상단 Story ▾ 의 Blog 와 바닥글에 새 탭으로 열린다 (ADR-0018). 없으면 메뉴에서 뺀다 */
+  /** 바깥 블로그 주소. Library 페이지 머리글의 Blog 탭과 바닥글에 새 탭으로 열린다 (ADR-0018 · ADR-0027). 없으면 메뉴에서 뺀다 */
   blog: HttpUrl.optional(),
   /** 홈(랜딩) 페이지 문구. 사이트 안 주소는 / 로 시작한다 */
   landing: z.strictObject({

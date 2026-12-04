@@ -73,3 +73,59 @@ def test_admin_stats_counts_only(people: Accounts) -> None:
     text = r.text
     assert "dev@example.com" not in text and "other@example.com" not in text and ADMIN not in text
     assert "secret" not in text and "smtp_password" not in text and "database_url" not in text
+
+
+def test_admin_users_lists_members_for_admin_only(people: Accounts) -> None:
+    dev = people.use("dev@example.com")
+    become_publisher(dev, "만드는 김")
+    approve_latest(people, submit(dev))  # 공개 앱 1
+    dev = people.use("dev@example.com")
+    assert dev.post("/api/showroom/services", json={"name": "메모", "url": SITE_URL}).status_code == 201  # 검토 대기 서비스 1
+    assert dev.post("/api/account/bookmarks", json={"items": ["hello"]}).status_code == 200
+    people.use("other_1@example.com")
+
+    # 운영자만 본다
+    assert people.use("dev@example.com").get("/api/site/admin/users").status_code == 403
+    assert people.use(None).get("/api/site/admin/users").status_code == 401
+
+    admin = people.use(ADMIN)
+    r = admin.get("/api/site/admin/users")
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["total"] == 3 and body["matched"] == 3 and body["page"] == 1 and body["page_size"] == 50
+    by_email = {m["email"]: m for m in body["items"]}
+    d = by_email["dev@example.com"]
+    assert d["display_name"] == "만드는 김" and d["admin"] is False and d["blocked"] is False and d["has_password"] is False
+    assert d["apps"] == {"total": 1, "published": 1} and d["services"] == {"total": 1, "published": 0} and d["bookmarks"] == 1
+    assert d["devices"] == 1 and d["last_seen_at"] and d["created_at"] and d["last_login_at"]
+    assert by_email[ADMIN]["admin"] is True and by_email["other_1@example.com"]["display_name"] is None
+    # 비밀값·토큰은 내지 않는다
+    assert "password_hash" not in r.text and "token" not in r.text and "ip_hash" not in r.text
+
+    def emails(**params: object) -> list[str]:
+        res = admin.get("/api/site/admin/users", params=params)
+        assert res.status_code == 200, res.text
+        return [m["email"] for m in res.json()["items"]]
+
+    # 찾기: 이메일·표시 이름의 일부 (대소문자 무시). LIKE 의 % _ 는 글자 그대로 찾는다
+    assert emails(q="OTHER") == ["other_1@example.com"]
+    assert emails(q="만드는") == ["dev@example.com"]
+    assert emails(q="%") == [] and emails(q="_") == ["other_1@example.com"]
+    # 정렬: 이메일 순, 쪽을 넘기면 빈 목록
+    assert emails(sort="email") == sorted([ADMIN, "dev@example.com", "other_1@example.com"])
+    assert emails(page=2) == []
+    assert admin.get("/api/site/admin/users", params={"sort": "nope"}).status_code == 422
+    assert admin.get("/api/site/admin/users", params={"q": "x" * 101}).status_code == 422
+
+    # 한 명 자세히: 게시자 정보, 로그인한 기기, 올린 앱·서비스
+    r = admin.get(f"/api/site/admin/users/{d['id']}")
+    assert r.status_code == 200, r.text
+    one = r.json()
+    assert one["member"]["email"] == "dev@example.com" and one["password_changed_at"] is None and one["login_failures_24h"] == 0
+    assert one["publisher"]["display_name"] == "만드는 김" and one["publisher"]["blocked_at"] is None and one["publisher"]["agreed_at"]
+    assert [s["method"] for s in one["sessions"]] == ["link"]
+    assert [(a["status"], a["downloads"]) for a in one["apps"]] == [("published", 0)]
+    assert [(s["name"], s["url"], s["status"]) for s in one["services"]] == [("메모", SITE_URL, "pending")]
+    assert "password_hash" not in r.text and "token" not in r.text
+    assert admin.get("/api/site/admin/users/nope").status_code == 404
+    assert people.use("dev@example.com").get(f"/api/site/admin/users/{d['id']}").status_code == 403

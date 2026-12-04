@@ -11,9 +11,11 @@ import { type ListingKind, type ListingPage, GALLERY_ACCEPT, LISTING_LIMITS as L
 import type { ImportedListing } from "@/lib/listing-bundle";
 import { type DraftImage, type ListingDraft, addImages, applyImport, moveItem, newKey, removeImage } from "@/lib/listing-draft";
 import { ICON_ACCEPT } from "@/lib/store";
+import { DEFAULT_PLATFORM, platformInfo, type StorePlatform } from "@/lib/store-platforms";
 
 import { buttonClass, cx } from "../ui";
 import { inputClass, panelClass } from "../store/store-ui";
+
 import { MsStoreExport } from "./listing-msstore";
 import { KeywordChips, ListingFacts, ListingMain } from "./listing-view";
 
@@ -114,6 +116,7 @@ const smallButton = "inline-flex size-8 items-center justify-center rounded-full
 
 export function ListingEditor({
   kind,
+  platform = DEFAULT_PLATFORM,
   draft,
   onChange,
   categories,
@@ -123,6 +126,8 @@ export function ListingEditor({
   releaseNotes = false,
 }: {
   kind: ListingKind;
+  /** Store 앱의 플랫폼 (ADR-0020). Microsoft Store 칸은 Windows 앱(과 Showroom)에만 보인다 */
+  platform?: StorePlatform;
   draft: ListingDraft;
   onChange: (draft: ListingDraft) => void;
   categories: Record<string, string>;
@@ -141,6 +146,8 @@ export function ListingEditor({
   const [notice, setNotice] = useState<string[]>([]);
   const [preview, setPreview] = useState(false);
   const set = (patch: Partial<ListingDraft>) => onChange({ ...draft, ...patch });
+  // Microsoft Store 항목: Windows 앱과 Showroom(웹 서비스)만. 다른 플랫폼에서도 저장해 둔 값은 그대로 남는다 (칸만 숨긴다)
+  const msStore = kind === "showroom" || platform === "windows";
 
   async function pickImages(list: FileList | null) {
     if (!list?.length) return;
@@ -173,7 +180,7 @@ export function ListingEditor({
             <input id={ids("name")} required maxLength={L.name} value={draft.name} onChange={(e) => set({ name: e.target.value })} className={cx(inputClass, "h-12")} />
           </Labeled>
           {kind === "showroom" && (
-            <Labeled id={ids("url")} label="서비스 주소" hint="https:// 로 시작하는 주소. 공개한 뒤 주소를 바꾸면 다시 검토합니다.">
+            <Labeled id={ids("url")} label="서비스 주소" hint="http:// 나 https:// 로 시작하는 도메인 또는 공인 IP 주소. 되도록 https 를 쓰세요. 공개한 뒤 주소를 바꾸면 다시 검토합니다.">
               <input
                 id={ids("url")}
                 type="url"
@@ -424,7 +431,7 @@ export function ListingEditor({
         </Group>
       )}
 
-      <Group title="필요한 환경" description="Microsoft Store 의 '추가 시스템 요구 사항(최소·권장 하드웨어)'과 같은 칸입니다. 모두 선택입니다.">
+      <Group title="필요한 환경" description={msStore ? "Microsoft Store 의 '추가 시스템 요구 사항(최소·권장 하드웨어)'과 같은 칸입니다. 모두 선택입니다." : "운영체제 버전·하드웨어·권한처럼 설치 전에 알아야 할 것. 모두 선택입니다."}>
         <div className="grid gap-5 sm:grid-cols-2">
           <LinesField
             id={ids("requirements")}
@@ -434,7 +441,7 @@ export function ListingEditor({
             max={L.requirements}
             itemMax={L.requirement}
             rows={3}
-            placeholder={kind === "store" ? "Windows 10 이상 (64비트)\n.NET 8 런타임" : "Chrome·Edge·Safari 최신판\n가입 필요 (이메일)"}
+            placeholder={kind === "store" ? platformInfo(platform).requirementsHint : "Chrome·Edge·Safari 최신판\n가입 필요 (이메일)"}
           />
           <LinesField
             id={ids("recommended")}
@@ -449,7 +456,14 @@ export function ListingEditor({
         </div>
       </Group>
 
-      <Group title="만든 이 · 지원 정보" description="상세 화면의 '한눈에'와 Microsoft Store 등록(개발자·저작권·개인정보처리방침·웹 사이트·지원 연락처)에 함께 씁니다. 모두 공개됩니다.">
+      <Group
+        title="만든 이 · 지원 정보"
+        description={
+          msStore
+            ? "상세 화면의 '한눈에'와 Microsoft Store 등록(개발자·저작권·개인정보처리방침·웹 사이트·지원 연락처)에 함께 씁니다. 모두 공개됩니다."
+            : "상세 화면의 '한눈에'에 보입니다 (개발자·저작권·개인정보처리방침·웹 사이트·지원 연락처). 모두 공개됩니다."
+        }
+      >
         <div className="grid gap-5 sm:grid-cols-2">
           <Labeled id={ids("developer")} label="개발자" hint="만든 사람이나 회사 이름" extra={<Counter value={draft.developer} max={L.developer} />}>
             <input id={ids("developer")} maxLength={L.developer} value={draft.developer} onChange={(e) => set({ developer: e.target.value })} className={cx(inputClass, "h-11")} />
@@ -462,48 +476,50 @@ export function ListingEditor({
           <input id={ids("copyright")} maxLength={L.copyright} value={draft.copyright} onChange={(e) => set({ copyright: e.target.value })} className={cx(inputClass, "h-11")} />
         </Labeled>
         <div className="grid gap-5 sm:grid-cols-2">
-          <Labeled id={ids("website")} label="웹 사이트" hint="https 주소">
+          <Labeled id={ids("website")} label="웹 사이트" hint="http·https 주소">
             <input id={ids("website")} type="url" placeholder="https://" maxLength={500} value={draft.website} onChange={(e) => set({ website: e.target.value })} className={cx(inputClass, "h-11 font-mono text-sm")} />
           </Labeled>
-          <Labeled id={ids("support")} label="지원 연락처" hint="지원 페이지(https) 또는 이메일. 누구나 볼 수 있습니다.">
+          <Labeled id={ids("support")} label="지원 연락처" hint="지원 페이지 주소 또는 이메일. 누구나 볼 수 있습니다.">
             <input id={ids("support")} maxLength={320} value={draft.support} onChange={(e) => set({ support: e.target.value })} className={cx(inputClass, "h-11 font-mono text-sm")} />
           </Labeled>
         </div>
-        <Labeled id={ids("privacy")} label="개인정보처리방침 주소" hint="개인정보를 다루거나 인터넷에 연결하면 꼭 넣으세요 (Microsoft Store 에서는 이때 필수입니다).">
+        <Labeled id={ids("privacy")} label="개인정보처리방침 주소" hint={`개인정보를 다루거나 인터넷에 연결하면 꼭 넣으세요${msStore ? " (Microsoft Store 에서는 이때 필수입니다)" : platform === "android" ? " (Google Play 에서는 필수입니다)" : ""}.`}>
           <input id={ids("privacy")} type="url" placeholder="https://" maxLength={500} value={draft.privacyUrl} onChange={(e) => set({ privacyUrl: e.target.value })} className={cx(inputClass, "h-11 font-mono text-sm")} />
         </Labeled>
       </Group>
 
-      <Group title="Microsoft Store" description="Microsoft Store 에도 올렸거나 올릴 때 씁니다. 모두 선택입니다.">
-        <div className="grid gap-5 sm:grid-cols-2">
-          <Labeled
-            id={ids("msurl")}
-            label="Microsoft Store 주소"
-            hint={draft.msStoreUrl.trim() && !isMsStoreUrl(draft.msStoreUrl) ? "https://apps.microsoft.com/detail/<제품 ID 12자> 모양이어야 합니다." : "있으면 상세 화면에 'Microsoft Store에서 받기'가 보입니다."}
-          >
-            <input
+      {msStore && (
+        <Group title="Microsoft Store" description="Microsoft Store 에도 올렸거나 올릴 때 씁니다. 모두 선택입니다.">
+          <div className="grid gap-5 sm:grid-cols-2">
+            <Labeled
               id={ids("msurl")}
-              type="url"
-              placeholder="https://apps.microsoft.com/detail/…"
-              maxLength={200}
-              value={draft.msStoreUrl}
-              onChange={(e) => set({ msStoreUrl: e.target.value })}
-              className={cx(inputClass, "h-11 font-mono text-sm")}
-            />
-          </Labeled>
-          <Labeled id={ids("mscat")} label="Microsoft Store 분류">
-            <select id={ids("mscat")} value={draft.msCategory} onChange={(e) => set({ msCategory: e.target.value })} className={cx(inputClass, "h-11")}>
-              <option value="">고르지 않음</option>
-              {Object.entries(msCategories).map(([v, label]) => (
-                <option key={v} value={v}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </Labeled>
-        </div>
-        <MsStoreExport draft={draft} msCategories={msCategories} notes={releaseNotes} />
-      </Group>
+              label="Microsoft Store 주소"
+              hint={draft.msStoreUrl.trim() && !isMsStoreUrl(draft.msStoreUrl) ? "https://apps.microsoft.com/detail/<제품 ID 12자> 모양이어야 합니다." : "있으면 상세 화면에 'Microsoft Store에서 받기'가 보입니다."}
+            >
+              <input
+                id={ids("msurl")}
+                type="url"
+                placeholder="https://apps.microsoft.com/detail/…"
+                maxLength={200}
+                value={draft.msStoreUrl}
+                onChange={(e) => set({ msStoreUrl: e.target.value })}
+                className={cx(inputClass, "h-11 font-mono text-sm")}
+              />
+            </Labeled>
+            <Labeled id={ids("mscat")} label="Microsoft Store 분류">
+              <select id={ids("mscat")} value={draft.msCategory} onChange={(e) => set({ msCategory: e.target.value })} className={cx(inputClass, "h-11")}>
+                <option value="">고르지 않음</option>
+                {Object.entries(msCategories).map(([v, label]) => (
+                  <option key={v} value={v}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </Labeled>
+          </div>
+          <MsStoreExport draft={draft} msCategories={msCategories} notes={releaseNotes} />
+        </Group>
+      )}
 
       <Group title="자주 묻는 질문 · 관련 링크" description="모두 선택입니다.">
         <div className="space-y-3">
@@ -543,7 +559,7 @@ export function ListingEditor({
         </div>
         <div className="space-y-3">
           <p className="text-sm font-semibold text-fg">관련 링크</p>
-          <p className="text-xs text-fg-subtle">홈페이지·소스 코드·사용 설명서 등. https 주소만, {L.links}개까지. 화면에 주소의 도메인이 함께 보입니다.</p>
+          <p className="text-xs text-fg-subtle">홈페이지·소스 코드·사용 설명서 등. http·https 주소만, {L.links}개까지. 화면에 주소의 도메인이 함께 보입니다.</p>
           {draft.links.map((x, i) => (
             <div key={x.key} className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
               <label htmlFor={ids(`ll-${x.key}`)} className="sr-only">{`링크 ${i + 1} 이름`}</label>
