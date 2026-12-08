@@ -267,8 +267,11 @@ install -D -m 644 ~/build/hw-monitor-1.2.0-setup.exe /opt/johnnystudio/files/har
 ## 7. 출시 체크리스트
 
 - [ ] 자리표시 콘텐츠를 실제 콘텐츠로 교체: `grep -rn "TODO(" web/src content` 결과에서 `TODO(launch)` 만 남을 때까지
-- [ ] `web/public/robots.txt` 를 `Allow: /` 로 바꾸고, `web/src/app/layout.tsx` 의 `robots` 메타를 색인 허용으로 (`TODO(launch)`)
-- [ ] `sitemap.xml`, `<link rel="canonical">`, Open Graph 이미지 (도메인 확정 후)
+- [x] `web/public/robots.txt` 를 `Allow: /` 로, `web/src/app/layout.tsx` 의 `robots` 메타를 색인 허용으로 (2026-12-08 `5d7164d`)
+- [x] `sitemap.xml`(`web/src/app/sitemap.ts`), `<link rel="canonical">`, Open Graph — 2026-12-08 `5d7164d`
+  - 새 고정 페이지를 만들면 `sitemap.ts` 의 `PAGES` 에 한 줄 더한다
+- [ ] Open Graph 이미지 1200×630 (`web/public/og.png`) 을 저장소에 넣기 — 2026-12-08 확인: 라이브에는 있고(`https://johnnystudio.net/og.png`, 60KB) 저장소에는 없다 (메타는 이미 이 주소를 가리킨다)
+- [ ] 배포 후 Google Search Console 확인·사이트맵 제출: `https://johnnystudio.net/`(메타태그·HTML 파일·DNS TXT) 또는 `johnnystudio.net` 도메인(DNS TXT). 확인 값은 `web/src/lib/seo.ts`
 - [ ] Cloudflare: HTTPS 동작, HTTP → HTTPS 리다이렉트
 - [ ] 브라우저 개발자 도구 콘솔에 CSP 위반 경고가 없는지 확인 (특히 영상 재생)
 - [ ] 모바일 화면 확인 (가로 스크롤 없음), 키보드만으로 메뉴·검색·즐겨찾기·사진 보기
