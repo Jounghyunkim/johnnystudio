@@ -6,6 +6,8 @@ import { Container, PageHeader } from "@/components/ui";
 export const metadata: Metadata = {
   title: "로그인",
   description: "이메일과 비밀번호로 JohnnyStudio에 로그인합니다.",
+  // 로그인·가입 화면은 검색에 올리지 않는다 (색인 허용은 layout.tsx)
+  robots: { index: false, follow: false },
 };
 
 export default function LoginPage() {

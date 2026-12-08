@@ -7,6 +7,8 @@ import { getAssets, toSummary } from "@/lib/content";
 export const metadata: Metadata = {
   title: "My Studio",
   description: "즐겨찾기한 작품을 모아 보는 나만의 화면. 로그인 없이 브라우저에 저장됩니다.",
+  // 이 브라우저(또는 계정)의 즐겨찾기만 보이는 화면이라 검색에 올리지 않는다
+  robots: { index: false, follow: false },
 };
 
 export default function StudioPage() {

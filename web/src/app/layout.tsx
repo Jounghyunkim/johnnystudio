@@ -7,15 +7,25 @@ import type { ReactNode } from "react";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { getProfile } from "@/lib/content";
+import { GOOGLE_SITE_VERIFICATION, SITE_URL } from "@/lib/seo";
 import { THEME_SCRIPT } from "@/lib/theme-script";
 
 const profile = getProfile();
 
 export const metadata: Metadata = {
+  // canonical·OG 의 상대 주소를 정본 도메인의 절대 주소로 만든다 (lib/seo.ts)
+  metadataBase: new URL(SITE_URL),
   title: { default: profile.name, template: `%s · ${profile.name}` },
   description: profile.intro,
-  // TODO(launch): 출시할 때 색인을 허용한다 (deploy/README.md 출시 체크리스트)
-  robots: { index: false, follow: false },
+  // 페이지마다 자기 주소를 canonical 로 갖는다. www·http 로 들어온 방문도 정본 한 주소로 모인다
+  alternates: { canonical: "./" },
+  // og:title·og:description 은 페이지의 title·description 을 그대로 쓴다 (여기서 덮어쓰지 않는다)
+  openGraph: { type: "website", siteName: profile.name, locale: "ko_KR", url: "./" },
+  twitter: { card: "summary_large_image" },
+  // 검색에 올린다. 올리지 않을 화면(로그인·계정·관리·내 보관함)은 각 페이지의 robots 가 noindex 로 덮어쓴다
+  robots: { index: true, follow: true },
+  // Google Search Console 소유권 확인 (app/sitemap.ts·public/robots.txt 와 같은 사이트 기준)
+  verification: { google: GOOGLE_SITE_VERIFICATION },
 };
 
 export const viewport: Viewport = {
