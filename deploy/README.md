@@ -43,7 +43,7 @@ curl -s -o /dev/null -w "%{http_code} /\n" https://johnnystudio.net/
 | 2 | PostgreSQL 역할·DB, `api.env`, API 서비스(8082) | §3-1 ~ §3-3 |
 | 3 | Store·Story 폴더, ClamAV 설치 | §3-7 의 1·2번, §3-9 의 1번 |
 | 4 | 개발 서버를 끄고, 개발 DB·파일을 운영으로 옮기기 | §3-11 |
-| 5 | API 다시 시작, 첫 배포 (`./deploy/deploy.sh`) | §2-2 |
+| 5 | API 다시 시작, 첫 배포 (`./deploy/deploy.sh` 가 둘 다 한다) | §2-2 |
 | 6 | 정적 사이트 nginx(8081) 설치, 서버 안에서 확인 | §2-3, §3-4 |
 | 7 | 바깥 주소(443)를 개발 서버에서 8081 로 돌리기 | §4 |
 | 8 | 백업 타이머 | §3-12 |
@@ -74,7 +74,7 @@ curl -s -o /dev/null -w "%{http_code} /\n" https://johnnystudio.net/
 
 | 파일 | 역할 |
 |---|---|
-| `deploy.sh` | 검사·출시 빌드 → 새 릴리스로 복사 → `current` 교체 → 오래된 릴리스 정리 |
+| `deploy.sh [all\|backend\|frontend]` | 백엔드와 프론트엔드를 함께 배포한다 (§5, ADR-0036). 백엔드: API 테스트 → 회원 API 다시 시작(sudo) → 응답 확인. 프론트엔드: 검사·출시 빌드 → 새 릴리스로 복사 → `current` 교체 → 오래된 릴리스 정리 |
 | `rollback.sh` | `current` 를 이전 릴리스(또는 지정한 릴리스)로 되돌린다 |
 | `nginx/johnnystudio.conf` | 사이트 설정 템플릿: 127.0.0.1:8081 에서 정적 파일·`/api/`·보안 헤더 (`__DOMAIN__` 을 실제 도메인으로 바꿔서 쓴다) |
 | `nginx/johnnystudio-front.conf` | 바깥에서 받는 443 블록 템플릿: TLS 를 풀고 8081 로 넘긴다 (직접 공개, ADR-0029) |
@@ -451,16 +451,31 @@ Cloudflare 대시보드에서 다음을 켠다: **Always Use HTTPS**, **HSTS**(�
 ## 5. 일상 배포
 
 ```bash
-./deploy/deploy.sh
+./deploy/deploy.sh             # 둘 다: 검사 → 회원 API 다시 시작 → 출시 빌드 → 새 릴리스로 바꾸기
+./deploy/deploy.sh backend     # 백엔드만: API 테스트 → 회원 API 시작·다시 시작 → 응답 확인
+./deploy/deploy.sh frontend    # 프론트엔드만: 검사·출시 빌드 → 새 릴리스로 바꾸기 (API 는 그대로)
 ```
 
-- 배포 전에 `scripts/check.sh` 가 자동으로 돈다 (타입·린트·테스트·출시 빌드·빌드 결과 검사). 실패하면 배포하지 않는다.
+| 고친 곳 | 돌릴 것 |
+|---|---|
+| `api/` 와 `web/`·`content/` 둘 다, 또는 잘 모르겠을 때 | `./deploy/deploy.sh` |
+| `api/` 만 (또는 `api.env` 를 고쳐 API 만 다시 시작하고 싶을 때) | `./deploy/deploy.sh backend` |
+| `web/`·`content/` 만, 또는 사이트 화면에서 넣은 것을 HTML 에 다시 채울 때 | `./deploy/deploy.sh frontend` |
+
+- **백엔드** ([ADR-0036](../docs/04_architecture/adr/0036-deploy-backend-frontend.md)): 회원 API 는 작업 폴더의 코드(`api/`)와 `api/.venv` 로 돈다. 그래서 배포는 서비스를 다시 시작하는 것이다 (`sudo systemctl restart johnnystudio-api`. 서 있으면 시작한다).
+  - **sudo 비밀번호는 스크립트가 처음에 한 번 묻는다.** 방금 인증했으면 묻지 않는다. 검사가 오래 걸려 인증이 풀리면 다시 시작하기 직전에 한 번 더 묻는다
+  - 터미널이 없으면(AI 도구, `ssh` 에 `-t` 를 안 붙였을 때) 아무것도 바꾸지 않고 멈춘다. `sudo ./deploy/deploy.sh` 로 돌리지 않는다 (거부한다)
+  - 다시 시작한 뒤 `http://127.0.0.1:8082/api/health` 가 답할 때까지 30초 기다린다. 답하지 않으면 서비스 상태를 보이고 멈춘다 (웹은 바꾸지 않는다). 로그: `sudo journalctl -u johnnystudio-api -n 50 --no-pager`
+  - 새 테이블은 API 가 시작할 때 생긴다. 있는 테이블의 스키마가 코드와 다르면 API 가 시작을 멈춘다
+  - **백엔드는 `rollback.sh` 로 되돌리지 못한다** (코드가 작업 폴더에 있다). 코드를 되돌리고 `./deploy/deploy.sh backend` 를 다시 돌린다
+- **둘 다 배포할 때의 순서**: 빌드 없이 하는 검사(타입·린트·테스트·API 테스트)가 통과하면 API 를 다시 시작하고, 그 뒤에 출시 빌드를 한다 (빌드가 새 API 의 공개 목록을 읽는다). 출시 빌드가 실패하면 API 는 새 코드, 웹은 이전 릴리스인 채로 멈춘다: 고친 뒤 `./deploy/deploy.sh frontend`.
+- **프론트엔드**: 배포 전에 `scripts/check.sh` 가 자동으로 돈다 (타입·린트·테스트·출시 빌드·빌드 결과 검사). 실패하면 배포하지 않는다.
 - 빌드할 때 운영 API(8082)에서 공개 목록(공식 앱·서비스·영상)을 읽어 홈·Library·myStory 의 HTML 을 미리 채운다 ([ADR-0031](../docs/04_architecture/adr/0031-build-snapshot.md)).
   API 서비스가 설치돼 있는데 읽지 못하면 배포를 멈춘다. **사이트 화면에서 앱·영상을 넣거나 고친 뒤에는 배포를 한 번 돌리면** 처음 받는 HTML 에도 반영된다 (돌리지 않아도 브라우저가 곧 맞춘다).
 - 출시 빌드에는 `draft: true` 인 콘텐츠가 들어가지 않는다. `SHOW_DRAFTS=1` 이 켜져 있으면 배포를 거부한다.
 - `web/`·`content/` 에 커밋되지 않은 변경이 있으면 경고만 하고 배포한다. 되도록 커밋한 뒤 배포한다 (릴리스의 `.release` 에 커밋 해시가 남는다).
-- 정적 파일이라 nginx reload 는 필요 없다.
-- **회원 API** 는 작업 폴더의 코드로 돈다. `api/` 를 바꿨다면 `deploy.sh` 가 마지막에 알려 준다. 그때 `sudo systemctl restart johnnystudio-api` 를 실행한다.
+- 정적 파일이라 nginx reload 는 필요 없다 (스크립트는 nginx 를 건드리지 않는다). `current` 를 바꾼 뒤 `127.0.0.1:8081` 이 200 을 주는지 보고, 아니면 경고한다.
+- `frontend` 만 돌렸는데 `api/` 가 서비스 시작 뒤에 바뀌어 있으면 마지막에 알려 준다. 그때 `./deploy/deploy.sh backend` 를 돌린다.
 
 ### 다운로드 파일 올리기
 

@@ -23,7 +23,7 @@ JohnnyStudio 의 **포털(허브) 웹사이트**다. 정현 님이 만든 모든
   **Life Log 의 부모 노드**: 운영자가 Life Log 화면에서 기록마다 부모 노드를 고르면 "OOO에서 갈라진 브랜치"로 이어진다 (API 의 관계 표 하나, 기본은 루트, 2026-12-04, [ADR-0025](docs/04_architecture/adr/0025-life-log-parent-nodes.md) 채택됨). **Library 에 공개한 Story 영상도 보인다** (2026-12-04, [ADR-0026](docs/04_architecture/adr/0026-library-includes-story-videos.md) 채택됨).
   **사이트 화면에서 넣는 게시물(영상·글·Store 앱·Showroom 서비스)은 모두 날짜를 받는다.** 날짜 칸의 처음 값은 등록하는 날이고 나중에 고칠 수 있다. myStory 가 그 날짜에 놓는다: 작품 파일과 이어진 앱·서비스는 Store·Showroom 화면에서 날짜를 정했을 때만 작품 파일의 날짜 대신 쓴다 (2026-12-07, [ADR-0034](docs/04_architecture/adr/0034-post-dates.md) 제안됨).
   **Store 앱마다 설치 방식을 고른다** (`device` 기본 · `adb` 는 Android 앱만). `adb` 면 앱 화면의 버전 칸이 'PC에서 adb로 설치' 순서와 명령을 보인다 (YouSkiper 처럼 휴대폰에서 바로 설치하면 안 되는 앱, 2026-12-07, [ADR-0035](docs/04_architecture/adr/0035-app-install-method.md) 채택됨).
-  **공개 주소 `johnnystudio.net` 은 출시 빌드를 내보낸다 (2026-12-05 사용자가 설치: nginx 443 → 8081, 운영 API 8082·PostgreSQL, ClamAV, 백업 타이머). 저장소를 고친 것은 `./deploy/deploy.sh` 를 돌려야 방문자에게 보인다** (사용자가 요청했을 때만). 사이트 화면에서 넣은 것(Store·Showroom·영상·글)은 운영 DB 에 있다: 개발 DB(`api/data/dev.sqlite3`)를 고쳐도 운영에는 반영되지 않는다. 설치 순서는 [deploy/README.md](deploy/README.md) §0 (직접 공개, [ADR-0029](docs/04_architecture/adr/0029-direct-public-route.md)).
+  **공개 주소 `johnnystudio.net` 은 출시 빌드를 내보낸다 (2026-12-05 사용자가 설치: nginx 443 → 8081, 운영 API 8082·PostgreSQL, ClamAV, 백업 타이머). 저장소를 고친 것은 `./deploy/deploy.sh` 를 돌려야 방문자에게 보인다** (사용자가 요청했을 때만). `deploy.sh` 는 회원 API 를 다시 시작한 뒤 웹을 배포한다 (`backend`·`frontend` 로 따로도 한다, 2026-12-09, [ADR-0036](docs/04_architecture/adr/0036-deploy-backend-frontend.md) 채택됨). 사이트 화면에서 넣은 것(Store·Showroom·영상·글)은 운영 DB 에 있다: 개발 DB(`api/data/dev.sqlite3`)를 고쳐도 운영에는 반영되지 않는다. 설치 순서는 [deploy/README.md](deploy/README.md) §0 (직접 공개, [ADR-0029](docs/04_architecture/adr/0029-direct-public-route.md)).
   **빌드할 때 공개 목록(공식 앱·서비스·영상·부모 노드)을 API 에서 읽어 홈·Library·myStory 의 HTML 에 넣는다** (2026-12-05, [ADR-0031](docs/04_architecture/adr/0031-build-snapshot.md)). 홈은 여섯 구역이다 (히어로 → 대표 작품 → 이렇게 쓰세요 → 최근 기록 → 자주 묻는 질문 → 마지막 안내).
   **검색 차단은 풀었다** (`SITE_INDEXABLE = true`, 2026-12-08. 배포해야 보인다). 남은 일은 실제 콘텐츠(Work with me 의 서비스 목록, myStory 의 실제 날짜·만든 이유)와 출시 체크리스트의 나머지(Search Console 확인·사이트맵 제출)다. 진행 상황은 [docs/ROADMAP.md](docs/ROADMAP.md).
 - **기획의 기준**: [docs/ideation.md](docs/ideation.md) v2 (네 구역·원칙·리스크·단계 계획)와 [docs/01_vision/PHILOSOPHY.md](docs/01_vision/PHILOSOPHY.md) 초안 v1.
@@ -63,6 +63,7 @@ Python 은 시스템 3.14, 패키지 관리는 `uv` 다. API 의존성은 `uv sy
                         # 다른 기기에서: HOST=0.0.0.0 / 인터넷에서(잠깐만): PUBLIC_URL=http://주소:3000 (주소 처리는 dev.sh 머리말)
 ./scripts/preview.sh    # 출시 빌드 미리보기 (초안 제외, CSP 헤더 + /api/) → http://127.0.0.1:8080
 ./scripts/check.sh      # 커밋·배포 전 검사: 타입 → 린트 → 테스트 → API 테스트 → 출시 빌드 → 빌드 결과(CSP 해시) → 셸 → CRLF
+                        # --static: 빌드 없이 하는 검사만 / --build-only: 출시 빌드와 빌드 결과만 (deploy.sh 가 그 사이에 API 를 다시 시작한다)
 JOHNNYSTUDIO_SNAPSHOT_API=http://127.0.0.1:3001 npm --prefix web run build   # 공개 목록 스냅샷을 넣어 빌드 (ADR-0031. 값이 없으면 스냅샷 없이 빌드. deploy.sh 는 운영 API 에서 읽는다)
 ./scripts/copy-dev-data.sh [--dry-run]   # 개발 DB·올린 파일을 운영으로 (1회, 운영 DB 가 비어 있을 때만. deploy/README §3-11)
 ./deploy/backup.sh [--list]   # 운영 DB 덤프 + 올린 파일 사본 (deploy/README §3-12)
@@ -70,7 +71,9 @@ JOHNNYSTUDIO_SNAPSHOT_API=http://127.0.0.1:3001 npm --prefix web run build   # �
 (cd api && uv run pytest)   # API 테스트만
 ./scripts/file-meta.sh <파일> <slug>   # 다운로드 파일의 size·sha256 YAML
 npm --prefix web run admin -- list|check [slug]|new <slug> --type … --title …|publish <slug>|unpublish <slug>   # 작품 관리 CLI
-./deploy/deploy.sh      # 배포: 사용자가 요청했을 때만 실행
+./deploy/deploy.sh [all|backend|frontend]   # 배포: 사용자가 요청했을 때만 실행 (ADR-0036)
+                        # (없음)·all: 검사 → 회원 API 다시 시작 → 출시 빌드 → 새 릴리스 / backend: API 테스트 → API 시작·다시 시작 / frontend: 웹만
+                        # all·backend 는 sudo 비밀번호를 터미널에서 받는다: AI 도구는 frontend 만 돌리고, 나머지는 사용자에게 안내한다
 ./deploy/rollback.sh    # 되돌리기: 사용자가 요청했을 때만 실행
 ```
 
@@ -184,6 +187,7 @@ npm --prefix web run admin -- list|check [slug]|new <slug> --type … --title �
   개발용 API 는 3001(dev.sh)·8090(preview.sh) 포트를 쓴다. Arkurator 의 DB·역할은 건드리지 않는다.
 - 같은 기기의 다른 서비스: **My Claude Inspector** (`~/workspace/myclaudeinspector`) 가 `0.0.0.0:3300` (`screen` 세션 `MyClaudeInspector`, 2026-11-28 사용자 결정으로 모든 화면을 포트로 바로 공개). 공개 경로와 다시 띄우는 법은 deploy/README.md §9
 - 기존 `/etc/nginx/sites-*/arkurator-backend`, `/etc/nginx/snippets/arkurator-*`, `/opt/arkurator/`, `127.0.0.1:8000` 은 **절대 건드리지 않는다.**
-- `sudo` 가 필요한 작업(nginx 사이트 추가·reload, `/opt` 디렉터리 생성, cloudflared 설치)은 직접 실행하지 않는다.
+- `sudo` 가 필요한 작업(nginx 사이트 추가·reload, `/opt` 디렉터리 생성, cloudflared 설치, 회원 API 다시 시작)은 직접 실행하지 않는다.
+  `./deploy/deploy.sh`(= `all`)·`deploy.sh backend` 도 sudo 를 부른다 (터미널이 없으면 아무것도 바꾸지 않고 멈춘다). AI 도구는 `deploy.sh frontend` 만 돌린다.
   명령을 정리해서 사용자가 자기 터미널에서 실행하도록 안내한다.
 - 비밀값(`.env`, `api.env`, 개인키, 인증서, cloudflared 인증 파일)은 커밋하지 않는다.

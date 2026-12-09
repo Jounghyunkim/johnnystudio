@@ -42,3 +42,4 @@
 | [0033](0033-display-name-at-signup.md) | 가입할 때(인증 뒤 비밀번호 정하기 화면) 표시 이름을 받고, 표시 이름과 Store 이용약관 동의를 따로 둔다 (`store_publishers` 행을 약관 미동의로 만든다. 스키마는 그대로) | 제안됨 (구현됨. 0007·0008 의 '받는 정보는 이메일·비밀번호뿐', 0012 의 '표시 이름은 약관 동의와 함께'를 바꾼다) |
 | [0034](0034-post-dates.md) | Store 앱·Showroom 서비스에도 날짜(만든 날)를 받는다 (처음 값은 등록하는 날, 새 테이블 `store_app_dates`·`showroom_service_dates`). myStory 는 그 날짜에 놓고, 작품 파일과 이어진 것은 화면에서 정한 날짜가 작품 파일의 날짜를 이긴다 | 제안됨 (구현됨. 0022 의 '처음 공개한 날에 놓는다'를 바꾼다) |
 | [0035](0035-app-install-method.md) | Store 앱마다 설치 방식(`device`·`adb`)을 고른다 (새 테이블 `store_app_installs`, `adb` 는 Android 앱만). `adb` 면 앱 화면의 버전 칸이 'PC에서 adb로 설치' 순서와 명령을 보인다 | 채택됨 (구현됨. 0020 의 Android 설치 안내에 갈래를 더한다) |
+| [0036](0036-deploy-backend-frontend.md) | `deploy.sh [all\|backend\|frontend]` 하나로 회원 API(다시 시작·응답 확인)와 웹(새 릴리스)을 함께 배포한다. sudo 비밀번호는 스크립트가 터미널에서 받고, 터미널이 없으면 멈춘다. `check.sh` 에 `--static`·`--build-only` | 채택됨 (구현됨. 0007 의 '`deploy.sh` 는 재시작을 알려 주기만 한다'를 바꾼다) |

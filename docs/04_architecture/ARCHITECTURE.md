@@ -1,6 +1,6 @@
 # 아키텍처
 
-> **Last Updated**: 2026-12-05
+> **Last Updated**: 2026-12-09
 > 결정 배경: [ADR-0004](adr/0004-nextjs-static-export.md) (Next.js 정적 내보내기), [ADR-0005](adr/0005-file-based-content.md) (파일 콘텐츠),
 > [ADR-0002](adr/0002-deploy-home-server-nginx.md) · [ADR-0029](adr/0029-direct-public-route.md) (배포·직접 공개. Tunnel 은 [ADR-0006](adr/0006-cloudflare-tunnel.md)), [ADR-0031](adr/0031-build-snapshot.md) (빌드 스냅샷), [ADR-0007](adr/0007-magic-link-auth-api.md) (회원 API·해시 CSP),
 > [ADR-0008](adr/0008-password-login.md) (비밀번호 로그인), [ADR-0009](adr/0009-local-portfolio-manager.md) · [ADR-0010](adr/0010-admin-on-public-dev-server.md) (작품 관리),
@@ -214,7 +214,7 @@ Next 개발 서버 rewrites (개발 단계에서만) ──▶ 관리 서버 127
 | `check_site.py --built` | 빌드 결과: 내부 링크·앵커, `lang`·`title`·`description`·`viewport`, `alt`, 인라인 스타일·이벤트, 외부 리소스, **CSP `<meta>` 와 인라인 스크립트 해시 일치·순서**, 개발 전용 페이지(`/admin/`)가 없는지 |
 | 셸·줄바꿈 | `bash -n`, CRLF 금지 |
 
-`./scripts/check.sh` 가 위를 순서대로 돌리고, `deploy.sh` 는 이것이 통과해야 배포한다.
+`./scripts/check.sh` 가 위를 순서대로 돌리고, `deploy.sh` 는 이것이 통과해야 배포한다. `deploy.sh`(= `all`)는 검사를 둘로 나눠(`--static` → 회원 API 다시 시작 → `--build-only`) 돌린다 ([ADR-0036](adr/0036-deploy-backend-frontend.md)).
 
 > 브라우저 상호작용 검사는 임시 Playwright 스크립트로 확인했고, 아직 저장소에 넣지 않았다 (ROADMAP 의 할 일).
 > - 2026-11-05: 즐겨찾기, 필터, 사진 확대, 영상, 모바일 메뉴, CSP 아래 동작
