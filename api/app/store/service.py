@@ -8,7 +8,7 @@ from __future__ import annotations
 import logging
 import re
 import unicodedata
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 from sqlalchemy import delete, func, select, update
@@ -18,7 +18,19 @@ from ..config import Settings
 from ..db import Database, User, utcnow
 from ..listing import page_out, remove_gallery, search_text
 from .files import StoreDirs, remove
-from .models import CATEGORIES, PLATFORMS, StoreApp, StoreAppPage, StoreAppPlatform, StorePublisher, StoreRelease, StoreReport, StoreUpload
+from .models import (
+    CATEGORIES,
+    PLATFORMS,
+    StoreApp,
+    StoreAppDate,
+    StoreAppInstall,
+    StoreAppPage,
+    StoreAppPlatform,
+    StorePublisher,
+    StoreRelease,
+    StoreReport,
+    StoreUpload,
+)
 from .scan import scan_file
 
 log = logging.getLogger("johnnystudio.store")
@@ -26,13 +38,19 @@ log = logging.getLogger("johnnystudio.store")
 # Store·Showroom 이용약관 판. 약관(content/pages/store-terms.md)을 고칠 때마다 바꾼다. 바꾸면 올리는 회원이 다시 동의한다.
 # 날짜(약관의 updated)를 쓰고, 같은 날 다시 고치면 .2 처럼 붙인다 (2026-11-24.2: Showroom 조항, .3: 운영자가 앱 정보를 고친다, 2026-11-26: 소개 자료·서비스 주소까지,
 # 2026-11-30: 앱 파일 형식을 플랫폼별로 (Android·macOS·Linux, ADR-0020))
-TERMS_VERSION = "2026-11-30"
+TERMS_VERSION = "2026-12-05"
+# 표시 이름만 정하고 약관에는 아직 동의하지 않은 회원의 terms_version (ADR-0033: 가입할 때 표시 이름을 받는다)
+NO_TERMS = ""
 UPLOAD_TTL = timedelta(hours=24)
 # 하루 업로드 횟수를 세려고, 다 쓴 업로드 기록도 이틀 동안 남긴다
 USED_UPLOAD_RETENTION = timedelta(days=2)
 # 처리한 신고는 1년 뒤 지운다 [확인 필요: 보관 기간]
 REPORT_RETENTION = timedelta(days=365)
 MB = 1024 * 1024
+# 게시물의 날짜 (ADR-0034)는 한국 날짜다: myStory 의 다른 날짜(작품 파일·영상)가 한국 날짜라서 맞춘다. 한국은 서머타임이 없다
+KST = timezone(timedelta(hours=9))
+DATE_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+DATE_MIN = date(1970, 1, 1)
 
 
 def dirs(settings: Settings) -> StoreDirs:
@@ -56,6 +74,56 @@ def is_official(db: Session, settings: Settings, owner_id: str) -> bool:
 
 def iso(value: datetime | None) -> str | None:
     return value.isoformat() if value else None
+
+
+# ── 게시물의 날짜 (ADR-0034. Showroom 도 함께 쓴다) ──
+
+
+def local_day(value: datetime) -> date:
+    """시각 → 한국 날짜 (등록한 날을 날짜의 처음 값으로 쓸 때)"""
+    return value.astimezone(KST).date()
+
+
+def clean_date(raw: str, now: datetime) -> date | None:
+    """'2026-12-07' → 날짜. 모양이 다르거나, 없는 날이거나, 1970년보다 앞이거나, 내일보다 뒤면 None.
+
+    내일까지 받는 것은 한국보다 시각이 빠른 곳에서 올리는 회원 때문이다 (그곳의 오늘이 한국의 내일일 수 있다).
+    """
+    if not DATE_PATTERN.match(raw):
+        return None
+    try:
+        day = date.fromisoformat(raw)
+    except ValueError:
+        return None
+    return day if DATE_MIN <= day <= local_day(now) + timedelta(days=1) else None
+
+
+def app_date(app: StoreApp) -> date:
+    """앱의 날짜: 올린 사람이 정한 날, 없으면(날짜를 받기 전에 올린 앱) 등록한 날"""
+    return app.dated.app_date if app.dated is not None else local_day(app.created_at)
+
+
+def set_app_date(app: StoreApp, day: date) -> None:
+    if app.dated is None:
+        app.dated = StoreAppDate(app_date=day)
+    else:
+        app.dated.app_date = day
+
+
+def set_app_install(app: StoreApp, method: str) -> None:
+    """설치 방식 (ADR-0035). 값 검사는 router 의 _install 이 한다"""
+    if app.installing is None:
+        app.installing = StoreAppInstall(method=method)
+    else:
+        app.installing.method = method
+
+
+def date_out(day: date, chosen: bool) -> dict[str, Any]:
+    """응답의 날짜 칸. date_set: 올린 사람이 정한 날짜인가 (false 면 등록한 날로 채운 값).
+
+    웹의 myStory 는 작품 파일과 이어진 앱·서비스의 날짜를 date_set 일 때만 이 값으로 바꾼다 (그 전에는 작품 파일의 날짜)
+    """
+    return {"date": day.isoformat(), "date_set": chosen}
 
 
 # ── 입력 정리 ──
@@ -164,6 +232,9 @@ def app_out(
         "category_label": CATEGORIES.get(app.category, "기타"),
         "publisher": publisher.display_name if publisher else "",
         "has_icon": app.has_icon,
+        **date_out(app_date(app), app.dated is not None),
+        # 설치 방식 (ADR-0035): 앱 화면의 버전 칸이 이 값에 맞는 설치 안내를 보여 준다
+        "install": app.install,
         "published_at": iso(app.published_at),
         "updated_at": iso(app.updated_at),
         "releases": [release_out(r, private, files_origin) for r in releases],
@@ -203,7 +274,9 @@ def card_out(app: StoreApp, publisher: StorePublisher | None, *, official: bool 
         "arch": latest.arch,
         "size": latest.size,
         "updated_at": iso(latest.reviewed_at or latest.created_at),
-        # 처음 공개한 때: Life Log 가 작품 파일 없는 공식 앱을 이 날짜에 둔다 (ADR-0022)
+        # 앱의 날짜: myStory(Life Log)가 공식 앱을 이 날짜에 놓는다 (ADR-0034)
+        **date_out(app_date(app), app.dated is not None),
+        # 처음 공개한 때: 같은 날짜의 기록끼리 앞뒤를 가린다 (날짜를 받기 전에는 이 날이 Life Log 의 날짜였다, ADR-0022)
         "published_at": iso(app.published_at),
     }
 
@@ -215,7 +288,8 @@ def publisher_out(p: StorePublisher | None) -> dict[str, Any] | None:
         "display_name": p.display_name,
         "terms_version": p.terms_version,
         "terms_current": p.terms_version == TERMS_VERSION,
-        "agreed_at": iso(p.agreed_at),
+        # 약관에 동의한 적이 없으면 null (agreed_at 열에는 만든 시각이 들어 있다)
+        "agreed_at": iso(p.agreed_at) if p.terms_version != NO_TERMS else None,
         "blocked": p.blocked_at is not None,
         "blocked_reason": p.blocked_reason,
     }
@@ -245,11 +319,17 @@ def usage(db: Session, user_id: str, now: datetime) -> dict[str, int]:
     return {"bytes_used": int(stored or 0) + int(waiting or 0), "uploads_24h": int(today or 0)}
 
 
-def limits_out(settings: Settings) -> dict[str, int]:
+def limits_out(settings: Settings, user: User | None = None) -> dict[str, int | None]:
+    """올리기 한도. 운영자에게는 올려 둔 파일 합계와 24시간 횟수 한도가 없다 (None).
+
+    파일 하나의 크기는 운영자도 같다: ClamAV 가 이 크기까지만 검사한다 (scan_file 의 --max-filesize).
+    user 없이 부르면 회원의 한도다 (/meta, 설정 화면).
+    """
+    unlimited = is_admin(settings, user)
     return {
         "file_max_bytes": settings.store_file_max_mb * MB,
-        "user_quota_bytes": settings.store_user_quota_mb * MB,
-        "daily_uploads": settings.store_daily_uploads,
+        "user_quota_bytes": None if unlimited else settings.store_user_quota_mb * MB,
+        "daily_uploads": None if unlimited else settings.store_daily_uploads,
     }
 
 
@@ -321,6 +401,8 @@ def purge_user(db: Session, settings: Settings, user_id: str) -> None:
         db.execute(delete(StoreRelease).where(StoreRelease.app_id.in_(app_ids)))
         db.execute(delete(StoreAppPage).where(StoreAppPage.app_id.in_(app_ids)))
         db.execute(delete(StoreAppPlatform).where(StoreAppPlatform.app_id.in_(app_ids)))
+        db.execute(delete(StoreAppDate).where(StoreAppDate.app_id.in_(app_ids)))
+        db.execute(delete(StoreAppInstall).where(StoreAppInstall.app_id.in_(app_ids)))
         db.execute(delete(StoreApp).where(StoreApp.id.in_(app_ids)))
     db.execute(delete(StoreUpload).where(StoreUpload.user_id == user_id))
     db.execute(update(StoreReport).where(StoreReport.reporter_id == user_id).values(reporter_id=None))

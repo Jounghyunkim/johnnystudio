@@ -7,7 +7,7 @@ import { type FormEvent, type RefObject, useEffect, useId, useRef, useState } fr
 
 import type { ApiResult } from "@/lib/auth";
 import { storeBookmarkId } from "@/lib/bookmarks";
-import { formatBytes } from "@/lib/format";
+import { formatBytes, formatDate, isDay } from "@/lib/format";
 import { galleryImageSrc, listingEditHref, pageOf } from "@/lib/listing";
 import {
   APP_STATUS_LABELS,
@@ -16,6 +16,7 @@ import {
   type StoreApp,
   type StoreMeta,
   type StoreRelease,
+  installOf,
   loadRemote,
   localDate,
   parseAppCode,
@@ -24,10 +25,11 @@ import {
   useRemote,
   virusTotalHref,
 } from "@/lib/store";
-import { type StorePlatform, checksumCommand, installHint, platformInfo, signatureNote, storePlatformHref } from "@/lib/store-platforms";
+import { type InstallMethod, type StorePlatform, checksumCommand, installHint, platformInfo, signatureNote, storePlatformHref } from "@/lib/store-platforms";
 import { useIsClient } from "@/lib/bookmarks";
 import { useLocationSearch } from "@/lib/use-location-search";
 
+import { PlatformBadge } from "../badges";
 import { CopyButton } from "../copy-button";
 import { KeywordChips, ListingFacts, ListingMain } from "../listing/listing-view";
 import { StarButton } from "../star-button";
@@ -65,22 +67,35 @@ function Checksum({ r, platform }: { r: StoreRelease; platform: StorePlatform })
   );
 }
 
-/** 설치 방법 (Android·macOS·Linux. Windows 는 설치 프로그램을 연다) */
-function InstallHint({ r, platform }: { r: StoreRelease; platform: StorePlatform }) {
-  const hint = installHint(platform, r.file_type, r.file_name);
+/** 설치 방법 (Android·macOS·Linux. Windows 는 설치 프로그램을 연다). install: 앱의 설치 방식 (ADR-0035) */
+function InstallHint({ r, platform, install }: { r: StoreRelease; platform: StorePlatform; install: InstallMethod }) {
+  const hint = installHint(platform, r.file_type, r.file_name, install);
   if (!hint) return null;
   return (
     <div className="mt-4 text-sm text-fg-muted">
       <p>
         <span className="font-semibold text-fg">설치</span> {hint.text}
       </p>
+      {/* PC 에서 adb 로 설치하는 순서: 단계 → 도구 받는 곳 → 명령 */}
+      {hint.steps && (
+        <ol className="mt-3 list-decimal space-y-1.5 pl-5 leading-relaxed marker:text-fg-subtle">
+          {hint.steps.map((step) => (
+            <li key={step}>{step}</li>
+          ))}
+        </ol>
+      )}
+      {hint.tool && (
+        <ExternalButton href={hint.tool.href} variant="ghost" size="sm" className="-ml-1 mt-2">
+          {hint.tool.label}
+        </ExternalButton>
+      )}
       {hint.command && <pre className="mt-2 overflow-x-auto rounded-lg bg-canvas p-3 font-mono text-xs text-fg">{hint.command}</pre>}
     </div>
   );
 }
 
 /** onDelete: 올린 사람·운영자에게만 '이 버전 지우기' */
-function ReleasePanel({ r, platform, review, onDelete }: { r: StoreRelease; platform: StorePlatform; review: boolean; onDelete?: () => void }) {
+function ReleasePanel({ r, platform, install, review, onDelete }: { r: StoreRelease; platform: StorePlatform; install: InstallMethod; review: boolean; onDelete?: () => void }) {
   const signedKnown = r.signed_known !== false;
   return (
     <section aria-label={`버전 ${r.version}`} className={panelClass}>
@@ -103,7 +118,7 @@ function ReleasePanel({ r, platform, review, onDelete }: { r: StoreRelease; plat
 
       {r.status_reason && <p className="mt-4 text-sm text-danger">사유: {r.status_reason}</p>}
       {r.notes && <PlainText text={r.notes} className="mt-4 text-sm text-fg-muted" />}
-      <InstallHint r={r} platform={platform} />
+      <InstallHint r={r} platform={platform} install={install} />
 
       <div className="mt-5 flex flex-wrap items-center gap-3">
         <ScanBadge scan={r.scan} />
@@ -315,6 +330,7 @@ export function StoreAppView({ librarySlugs }: { librarySlugs: Readonly<Record<s
   const page = pageOf(a.page);
   const link = `${window.location.origin}/store/app/?id=${a.code}`;
   const platform = platformOf(a);
+  const install = installOf(a);
   const where = platformInfo(platform);
 
   return (
@@ -324,13 +340,19 @@ export function StoreAppView({ librarySlugs }: { librarySlugs: Readonly<Record<s
       <header className="flex flex-col gap-5 sm:flex-row sm:items-center">
         <AppIcon code={a.code} hasIcon={a.has_icon} name={a.name} version={a.updated_at} className="size-20 shrink-0 sm:size-24" />
         <div className="min-w-0">
-          <p className="text-sm text-fg-subtle">
-            {where.short} · {a.category_label} · 올린 사람 <span className="text-fg-muted">{a.publisher}</span>
-            {a.official && (
-              <span className="ml-2 align-middle">
-                <Pill tone="ok">공식</Pill>
-              </span>
-            )}
+          <p className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-sm text-fg-subtle">
+            <PlatformBadge platform={platform} />
+            <span>
+              {a.category_label} · 올린 사람 <span className="text-fg-muted">{a.publisher}</span>
+              {/* 앱의 날짜 (올린 사람이 정한 날, ADR-0034). myStory 가 공식 앱을 놓는 날과 같다 */}
+              {isDay(a.date) && (
+                <>
+                  {" · "}
+                  <time dateTime={a.date}>{formatDate(a.date)}</time>
+                </>
+              )}
+            </span>
+            {a.official && <Pill tone="ok">공식</Pill>}
           </p>
           <h1 className="mt-1 break-words text-3xl font-bold tracking-tight text-fg sm:text-4xl">{a.name}</h1>
           {a.summary && <p className="mt-2 text-base text-fg-muted">{a.summary}</p>}
@@ -375,7 +397,7 @@ export function StoreAppView({ librarySlugs }: { librarySlugs: Readonly<Record<s
             title={a.name}
             lead={
               latest ? (
-                <ReleasePanel r={latest} platform={platform} review={review && latest.status !== "published"} onDelete={deleteRelease(latest)} />
+                <ReleasePanel r={latest} platform={platform} install={install} review={review && latest.status !== "published"} onDelete={deleteRelease(latest)} />
               ) : (
                 <p className="text-sm text-fg-muted">내려받을 수 있는 버전이 없습니다.</p>
               )
@@ -387,7 +409,7 @@ export function StoreAppView({ librarySlugs }: { librarySlugs: Readonly<Record<s
               <summary className="cursor-pointer px-5 py-4 text-sm font-semibold text-fg-muted hover:text-fg">이전 버전 {older.length}개</summary>
               <div className="space-y-4 px-5 pb-5">
                 {older.map((r) => (
-                  <ReleasePanel key={r.id} r={r} platform={platform} review={review && r.status !== "published"} onDelete={deleteRelease(r)} />
+                  <ReleasePanel key={r.id} r={r} platform={platform} install={install} review={review && r.status !== "published"} onDelete={deleteRelease(r)} />
                 ))}
               </div>
             </details>
@@ -414,7 +436,7 @@ export function StoreAppView({ librarySlugs }: { librarySlugs: Readonly<Record<s
             <div className={panelClass}>
               <p className="text-sm font-semibold text-fg">회원이 올린 앱입니다</p>
               <p className="mt-2 text-sm leading-relaxed text-fg-muted">
-                운영자가 내용과 바이러스 검사 결과를 보고 공개했지만, 모든 위험을 찾아낸다고 보장하지 않습니다. 믿을 수 있는 개발자의 앱인지 확인하고 설치하세요.
+                운영자가 내용을 검토해 공개했지만, 모든 위험을 찾아낸다고 보장하지 않습니다. 이 화면의 바이러스 검사 결과를 보고, 믿을 수 있는 개발자의 앱인지 확인하고 설치하세요.
               </p>
               <p className="mt-3 text-xs text-fg-subtle">
                 JohnnyStudio가 직접 만든 앱은{" "}

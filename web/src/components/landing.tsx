@@ -100,52 +100,6 @@ export function Steps({ steps }: { steps: Landing["steps"] }) {
   );
 }
 
-/** 원칙 다섯 가지 + About 으로 가는 칸 (3열에서 마지막 줄을 채운다) */
-export function Principles({ principles }: { principles: Profile["principles"] }) {
-  return (
-    <ul className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-      {principles.map((p) => (
-        <li key={p.title} className="rounded-card border border-line bg-surface p-6">
-          <p className="text-xs font-semibold uppercase tracking-wider text-fg-subtle">{p.title}</p>
-          <h3 className="mt-2 font-semibold text-fg">{p.titleKo}</h3>
-          <p className="mt-2 text-sm leading-relaxed text-fg-muted">{p.summary}</p>
-        </li>
-      ))}
-      <li>
-        <Link
-          href="/about/"
-          className="flex h-full min-h-36 flex-col justify-between rounded-card border border-dashed border-line-strong p-6 transition-colors hover:border-fg-subtle hover:bg-surface"
-        >
-          <span className="text-sm text-fg-muted">원칙이 실제로 어떻게 지켜지는지, 운영 방식과 로드맵</span>
-          <span className="mt-4 inline-flex items-center gap-1 text-sm font-semibold text-accent">
-            About 보기 <ArrowRight aria-hidden="true" className="size-4" />
-          </span>
-        </Link>
-      </li>
-    </ul>
-  );
-}
-
-/** 의뢰 진행: 요청 → 작업 → 검수 → 납품 (GitHub 개념과 짝) */
-export function Process({ process }: { process: Profile["process"] }) {
-  return (
-    <ol className="grid gap-px overflow-hidden rounded-card border border-line bg-line sm:grid-cols-2 lg:grid-cols-4">
-      {process.map((p, i) => (
-        <li key={p.title} className="bg-surface p-6">
-          <div className="flex items-center justify-between gap-3">
-            <span aria-hidden="true" className="font-mono text-sm text-accent">
-              {i + 1}
-            </span>
-            <span className="rounded-full border border-line px-2 py-0.5 font-mono text-xs text-fg-subtle">{p.github}</span>
-          </div>
-          <h3 className="mt-4 text-lg font-semibold text-fg">{p.title}</h3>
-          <p className="mt-2 text-sm leading-relaxed text-fg-muted">{p.summary}</p>
-        </li>
-      ))}
-    </ol>
-  );
-}
-
 /** 자주 묻는 질문. <details> 라서 JS 없이 열리고, 키보드(Enter·Space)로도 열린다 */
 export function Faq({ faq }: { faq: Landing["faq"] }) {
   return (

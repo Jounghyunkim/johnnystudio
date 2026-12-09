@@ -320,7 +320,7 @@ describe("Library = JohnnyStudio 가 Store·Showroom 에 올린 것 (ADR-0015, 2
     expect([/useStoryVideos\(/.test(lifeLog), /storyApi\.list/.test(lifeLog)]).toEqual([true, false]);
     // 홈의 '영상' 개수는 Library 와 같은 목록에서 센다 (따로 /api/story/count 를 더하면 두 번 센다)
     expect(read("src/components/type-board.tsx")).not.toMatch(/story:count|storyApi/);
-    for (const file of ["src/app/log/page.tsx", "src/app/page.tsx"]) {
+    for (const file of ["src/app/history/page.tsx", "src/app/page.tsx"]) {
       expect([file, /<LifeLogTimeline\b/.test(read(file)), /<Timeline\b/.test(read(file))]).toEqual([file, true, false]);
     }
     expect(read("src/lib/library.ts")).toMatch(/export const OFFICIAL_SEARCH = "\?official=true";/);

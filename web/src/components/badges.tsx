@@ -1,6 +1,7 @@
 import { STATUS_LABELS, TYPE_LABELS } from "@/lib/labels";
 import type { AssetStatus, AssetType } from "@/lib/schema";
-import { STATUS_DOT, TYPE_STYLE } from "@/lib/type-style";
+import { type StorePlatform, platformInfo } from "@/lib/store-platforms";
+import { PLATFORM_STYLE, STATUS_DOT, TYPE_STYLE } from "@/lib/type-style";
 
 import { cx } from "./ui";
 
@@ -12,6 +13,17 @@ export function TypeBadge({ type }: { type: AssetType }) {
     <span className={cx(pill, badge)}>
       <Icon aria-hidden="true" className="size-3.5" />
       {TYPE_LABELS[type]}
+    </span>
+  );
+}
+
+/** Store 앱의 플랫폼 (Windows · Android · macOS · Linux). compact: 카드의 한 줄 정보 안에 들어가는 작은 크기 */
+export function PlatformBadge({ platform, compact = false }: { platform: StorePlatform; compact?: boolean }) {
+  const { icon: Icon, badge } = PLATFORM_STYLE[platform];
+  return (
+    <span className={cx(pill, "shrink-0", compact && "gap-1 px-2 py-0.5", badge)}>
+      <Icon aria-hidden="true" className={compact ? "size-3" : "size-3.5"} />
+      {platformInfo(platform).short}
     </span>
   );
 }

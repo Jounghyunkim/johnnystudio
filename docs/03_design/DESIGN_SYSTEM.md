@@ -2,7 +2,7 @@
 
 > **상태**: v1. ideation §3-7 "Minimalist Dark" 를 구현했다. 어두운 테마가 기본이고 밝은 테마를 고를 수 있다 (2026-11-06). 로고는 Johnny 로봇 아이콘이다. 브랜드 강조색은 아직 임시값이다 `[확인 필요]`.
 > 원본: [web/src/app/globals.css](../../web/src/app/globals.css) (`@theme`), [web/src/lib/type-style.ts](../../web/src/lib/type-style.ts)
-> **Last Updated**: 2026-12-04
+> **Last Updated**: 2026-12-06
 
 ## 원칙
 
@@ -99,7 +99,7 @@
 | 표시 이름 | `display-name.tsx` | 보기·바꾸기(처음 정할 때는 이용약관·만 14세 확인). 계정 화면 '계정 정보'와 설정 › 계정 설정의 '내 계정'이 함께 쓴다. 이름표는 '표시 이름' 하나 (2026-11-28) |
 | Story 머리글·탭 | `story-header.tsx` `story-tabs.tsx` `ui.tsx` 의 `Breadcrumb` | Story 아래 6개 페이지. `PageHeader` 의 `location`(제목 위 현재 위치)·`tabs`(아래 가로줄). 탭은 `h-12`·`text-sm`, 지금 탭은 `border-accent` 2px 밑줄이 가로줄 위에 겹친다(`-mb-px`), 나머지는 마우스를 올리면 `border-line-strong`. 좁은 화면은 탭 줄만 가로 스크롤(스크롤 막대 숨김), 포커스 테두리는 안쪽(`-outline-offset-2`). 넓은 화면은 첫 탭 글자가 제목 왼쪽 끝에 맞는다 (2026-11-28) |
 | 버튼·컨테이너·제목 | `ui.tsx` | `primary` `secondary` `ghost` `danger`(지우기를 여는 버튼, 글자만 빨강). 종류마다 글자색은 하나다. `ghost` 뒤에 `text-danger` 를 덧붙이면 CSS 순서 때문에 회색으로 남는다 (2026-11-24 에 고쳤다) |
-| 배지 | `badges.tsx` | 유형, 상태(점), 초안(점선) |
+| 배지 | `badges.tsx` | 유형, 상태(점), 초안(점선), **Store 플랫폼**(`PlatformBadge`: 아이콘 + Windows · Android · macOS · Linux. 색·아이콘은 `lib/type-style.ts` 의 `PLATFORM_STYLE`, Windows·Android 는 Library 의 데스크톱 앱·안드로이드 앱 배지와 같은 색. Store '전체 앱' 카드와 My Studio 카드의 둘째 줄(작은 크기), 앱 상세 머리글. 플랫폼 페이지의 카드에는 없다, 2026-12-06 사용자 요청) |
 | 작품 카드·그리드 | `asset-card.tsx` `asset-cover.tsx` | 카드 전체가 링크, 빠른 실행·★ 는 따로 눌린다 |
 | 웹 서비스 카드 | `site-card.tsx` (`SiteCard` · `SiteGrid`) | 사이트 화면 그림(16:9, 위쪽 기준으로 자름)을 크게, 아래에 아이콘·이름·한 줄 정보·소개·호스트·열기. 한 줄에 두 장(768px 부터), 휴대폰 한 장. 그림이 없으면 아이콘을 은은한 배경 위에 크게. Library 웹 서비스 칸과 Showroom 목록이 함께 쓴다 (2026-11-28) |
 | Library 검색·필터 | `library-browser.tsx` | 검색어·유형·정렬이 주소에 남는다 |

@@ -1,0 +1,47 @@
+# 커밋·PR 마다 scripts/check.sh 를 돌린다 (타입 → 린트 → 테스트 → API 테스트 → 출시 빌드 → 빌드 결과 → 셸 → 줄바꿈).
+# 손으로 돌리던 검사를 빠뜨리지 않게 하려는 것이다 (2026-12-05 사이트 검토). 배포는 하지 않는다: 배포는 서버에서 ./deploy/deploy.sh 로 한다.
+# 여기서는 API 가 없으므로 공개 목록 스냅샷 없이(작품 파일만으로) 빌드한다 (web/scripts/snapshot-official.mjs).
+name: check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      # 서버와 같은 버전: Node.js 26, Python 3.14, uv (AGENTS.md §4)
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: api/uv.lock
+
+      - name: 웹 의존성 설치
+        run: npm --prefix web ci --no-fund --no-audit
+
+      - name: 검사 (scripts/check.sh)
+        run: ./scripts/check.sh

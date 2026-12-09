@@ -1,6 +1,6 @@
 # ADR-0021: Story 영상은 운영자가 사이트 화면에서 넣고, API·DB 에 둔다 (영상 파일은 nginx 가 내준다)
 
-- **상태**: 제안됨 (결정 3 의 "서버는 YouTube 에 아무것도 묻지 않는다"는 대체됨 → [ADR-0023](0023-youtube-autofill.md))
+- **상태**: 채택됨 (2026-12-05 일괄 확정: 사용자 지시 "모든 단계에 대해서 권고 사항으로 구현"). 결정 3 의 "서버는 YouTube 에 아무것도 묻지 않는다"는 대체됨 → [ADR-0023](0023-youtube-autofill.md)
 - **날짜**: 2026-12-01
 - **관련**: [ADR-0005](0005-file-based-content.md) (파일 콘텐츠, 이 ADR 이 영상 목록만 예외로 둔다), [ADR-0012](0012-member-store.md) (Store 의 조각 업로드·X-Accel·운영자 이메일을 그대로 쓴다),
   [ADR-0018](0018-story-menu.md) 결정 3 (영상 페이지를 작품 파일에서 모은다 → 영상만 이 ADR 로 바꾼다), [기능 명세](../../02_planning/features/story-video.md)

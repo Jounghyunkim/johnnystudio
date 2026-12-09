@@ -9,6 +9,20 @@ export function formatDate(date: string | undefined): string {
   return y ?? "";
 }
 
+/** 이 브라우저의 오늘 (YYYY-MM-DD). 날짜 칸의 처음 값 (영상·글·앱·서비스) */
+export function todayLocal(now = new Date()): string {
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`;
+}
+
+/** 게시물 날짜 칸의 가장 이른 날 (API 의 store.service.DATE_MIN 과 같다) */
+export const POST_DATE_MIN = "1970-01-01";
+
+/** "2026-12-07" 모양의 날짜인가 (API 가 주는 게시물의 날짜. 예전 응답에는 없다) */
+export function isDay(value: unknown): value is string {
+  return typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value);
+}
+
 export function yearOf(date: string): string {
   return date.slice(0, 4);
 }

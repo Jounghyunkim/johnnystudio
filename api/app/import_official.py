@@ -53,7 +53,7 @@ from .showroom import service as showroom
 from .showroom.models import SERVICE_CATEGORIES, ShowroomService
 from .store import service as store
 from .store.analyze import BinaryValidationError, run_icon_isolated, run_isolated, validate_binary
-from .store.files import new_storage_key, new_upload_id, remove, sha256_of
+from .store.files import let_nginx_read, new_storage_key, new_upload_id, remove, sha256_of
 from .store.models import CATEGORIES, StoreApp, StorePublisher, StoreRelease, new_code
 from .store.router import ARCHES, DESCRIPTION_MAX, ICON_MAX_BYTES, NOTES_MAX
 from .store.scan import scan_file
@@ -237,6 +237,7 @@ def store_file(settings: Settings, c: Checked, icon_out: Path, warn: list[str]) 
     key = new_storage_key()
     dst = dirs.release_file(key)
     shutil.copyfile(c.path, dst)
+    let_nginx_read(dst)
     if sha256_of(dst) != c.sha:
         remove(dst)
         raise Problem(f"{c.d['fileName']}: 복사한 파일이 원본과 다릅니다")
@@ -349,6 +350,8 @@ def import_store_app(
         updated_at=now,
         published_at=published_at,
     )
+    # 앱의 날짜 (ADR-0034): 작품 파일의 날짜, 없으면 옮기는 날
+    store.set_app_date(app, store.local_day(published_at))
     db.add(app)
     db.flush()
     dirs = store.dirs(settings)
@@ -435,6 +438,8 @@ def import_showroom_service(db: Session, settings: Settings, owner: User, item: 
         reviewed_at=now,
         published_at=published_at,
     )
+    # 서비스의 날짜 (ADR-0034): 작품 파일의 날짜, 없으면 옮기는 날
+    showroom.set_service_date(svc, store.local_day(published_at))
     db.add(svc)
     db.flush()
     dirs = showroom.Dirs(settings)

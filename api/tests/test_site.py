@@ -44,7 +44,8 @@ def test_admin_stats_counts_only(people: Accounts) -> None:
     submit(dev, name="둘째 도구")  # 검토 대기 1
     dev = people.use("dev@example.com")
     assert dev.post("/api/showroom/services", json={"name": "메모", "url": SITE_URL}).status_code == 201
-    people.use("other@example.com")
+    # 표시 이름만 정한 회원(약관 미동의)은 'Store 올리는 회원'에 세지 않는다 (ADR-0033)
+    assert people.use("other@example.com").patch("/api/store/me/publisher", json={"display_name": "이름만"}).status_code == 200
 
     # 운영자만 본다
     assert people.use("dev@example.com").get("/api/site/admin/stats").status_code == 403

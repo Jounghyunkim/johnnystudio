@@ -15,7 +15,7 @@ export default function StoreNewPage() {
       <PageHeader
         eyebrow="Store"
         title="앱 올리기"
-        description="플랫폼(Windows·Android·Mac·Linux)을 고르고 설치 파일을 놓으면 이름·버전·아이콘을 읽어 채웁니다. 바이러스 검사와 운영자 검토를 거쳐 공개됩니다."
+        description="플랫폼(Windows·Android·Mac·Linux)을 고르고 설치 파일을 놓으면 이름·버전·아이콘을 읽어 채웁니다. 운영자 검토를 거쳐 공개되고, 바이러스 검사 결과는 앱 화면에 표시됩니다."
       />
       <Container className="max-w-3xl py-12">
         <StoreUpload />

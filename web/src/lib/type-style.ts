@@ -8,13 +8,17 @@ import {
   Cpu,
   FileText,
   Images,
+  Laptop,
   type LucideIcon,
+  Monitor,
   MonitorDown,
   Package,
   Smartphone,
+  Terminal,
 } from "lucide-react";
 
 import type { AssetStatus, AssetType } from "./schema";
+import type { StorePlatform } from "./store-platforms";
 
 interface TypeStyle {
   icon: LucideIcon;
@@ -77,6 +81,18 @@ export const TYPE_STYLE: Record<AssetType, TypeStyle> = {
     placeholder: "from-orange-400/20 via-orange-400/5 to-transparent light:from-orange-500/15 light:via-orange-500/5",
     ink: "text-orange-300 light:text-orange-700",
   },
+};
+
+/**
+ * Store 앱의 플랫폼 배지 (components/badges.tsx 의 PlatformBadge, 2026-12-06 사용자 요청: Windows 앱과 Android 앱을 한눈에 구별).
+ * Windows·Android 는 Library 의 데스크톱 앱·안드로이드 앱 배지와 같은 색이다 (같은 앱이 두 곳에서 같은 색으로 보인다).
+ * 색만으로 구별하지 않는다: 아이콘(모니터·휴대폰·노트북·터미널)과 이름을 함께 쓴다.
+ */
+export const PLATFORM_STYLE: Record<StorePlatform, { icon: LucideIcon; badge: string }> = {
+  windows: { icon: Monitor, badge: TYPE_STYLE["desktop-app"].badge },
+  android: { icon: Smartphone, badge: TYPE_STYLE["android-app"].badge },
+  macos: { icon: Laptop, badge: "text-cyan-300 bg-cyan-400/10 ring-cyan-400/25 light:text-cyan-700 light:bg-cyan-500/10 light:ring-cyan-600/25" },
+  linux: { icon: Terminal, badge: "text-yellow-300 bg-yellow-400/10 ring-yellow-400/25 light:text-yellow-800 light:bg-yellow-500/10 light:ring-yellow-700/25" },
 };
 
 export const STATUS_DOT: Record<AssetStatus, string> = {

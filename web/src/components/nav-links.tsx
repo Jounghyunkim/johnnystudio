@@ -1,15 +1,15 @@
 "use client";
 
-import { ArrowUpRight, ChevronDown } from "lucide-react";
+import { ArrowUpRight } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { type MouseEvent, useEffect, useRef } from "react";
+import type { MouseEvent } from "react";
 
-import { isGroup, isGroupActive, isItemActive, mainNav, NAV_MEMBER, type NavEntry, type NavGroup, type NavItem } from "@/lib/nav";
+import { isGroup, isGroupActive, isItemActive, mainNav, NAV_MEMBER, type NavEntry, type NavItem } from "@/lib/nav";
 
 import { cx } from "./ui";
 
-/** 메뉴(<details>: Store ▾, 모바일 메뉴)에 들어 있으면 이동할 때 메뉴를 닫는다 */
+/** 메뉴(<details>: 모바일 메뉴)에 들어 있으면 이동할 때 메뉴를 닫는다 */
 function closeMenu(e: MouseEvent<HTMLAnchorElement>) {
   e.currentTarget.closest("details")?.removeAttribute("open");
 }
@@ -21,7 +21,7 @@ const itemClass = (active: boolean, vertical: boolean) =>
     vertical && "rounded-lg",
   );
 
-/** active: 켜짐을 밖에서 정할 때 (펼치지 않는 묶음 Library 는 /story/… 에서도 켜진다). 없으면 항목의 주소로 정한다 */
+/** active: 켜짐을 밖에서 정할 때 (묶음 Library 는 /story/… 에서도, Store 는 /store/windows/ 에서도 켜진다). 없으면 항목의 주소로 정한다 */
 function Item({ item, pathname, vertical, active: forced }: { item: NavItem; pathname: string; vertical: boolean; active?: boolean }) {
   if (item.external) {
     return (
@@ -46,80 +46,13 @@ function Item({ item, pathname, vertical, active: forced }: { item: NavItem; pat
   );
 }
 
-/**
- * 넓은 화면의 묶음 메뉴 (Store ▾). <details> 라서 JS 없이도 열린다.
- * 바깥을 누르거나 포커스가 밖으로 나가거나 Esc 를 누르면 닫는다 (Esc 는 묶음 이름으로 포커스를 돌린다)
- */
-function Dropdown({ group, pathname }: { group: NavGroup; pathname: string }) {
-  const ref = useRef<HTMLDetailsElement>(null);
-  useEffect(() => {
-    const details = ref.current;
-    if (!details) return;
-    const outside = (e: Event) => {
-      if (details.open && e.target instanceof Node && !details.contains(e.target)) details.open = false;
-    };
-    const escape = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || !details.open) return;
-      details.open = false;
-      details.querySelector("summary")?.focus();
-    };
-    const blur = (e: FocusEvent) => {
-      if (details.open && !(e.relatedTarget instanceof Node && details.contains(e.relatedTarget))) details.open = false;
-    };
-    document.addEventListener("pointerdown", outside);
-    document.addEventListener("keydown", escape);
-    details.addEventListener("focusout", blur);
-    return () => {
-      document.removeEventListener("pointerdown", outside);
-      document.removeEventListener("keydown", escape);
-      details.removeEventListener("focusout", blur);
-    };
-  }, []);
-  const active = isGroupActive(pathname, group);
-  return (
-    <li className="relative">
-      <details ref={ref} className="group">
-        <summary className={cx(itemClass(active, false), "cursor-pointer list-none [&::-webkit-details-marker]:hidden")}>
-          {group.label}
-          <ChevronDown aria-hidden="true" className="size-3.5 transition-transform group-open:rotate-180" />
-        </summary>
-        <ul
-          aria-label={group.label}
-          className="absolute left-0 top-full z-50 mt-2 w-52 space-y-0.5 rounded-xl border border-line bg-surface p-1.5 shadow-2xl shadow-black/50 light:shadow-black/10"
-        >
-          {group.items.map((item) => (
-            <Item key={item.href} item={item} pathname={pathname} vertical />
-          ))}
-        </ul>
-      </details>
-    </li>
-  );
-}
-
-/** 모바일 메뉴 안의 묶음: 이름 아래에 항목을 들여 늘어놓는다 (메뉴가 이미 펼쳐져 있으므로 한 번 더 접지 않는다) */
-function Group({ group, pathname }: { group: NavGroup; pathname: string }) {
-  return (
-    <li>
-      <p className="px-3.5 pb-1 pt-2 text-xs font-semibold uppercase tracking-wider text-fg-subtle">{group.label}</p>
-      <ul aria-label={group.label} className="ml-3.5 space-y-0.5 border-l border-line pl-1.5">
-        {group.items.map((item) => (
-          <Item key={item.href} item={item} pathname={pathname} vertical />
-        ))}
-      </ul>
-    </li>
-  );
-}
-
-/** 메뉴 칸 하나: 묶음이면 넓은 화면은 펼침 메뉴, 휴대폰 메뉴는 들여 늘어놓기. 펼치지 않는 묶음(Library)은 묶음 주소로 바로 가는 칸 하나 */
+/** 메뉴 칸 하나. 묶음(Library·Store)은 펼치지 않고 묶음 주소로 바로 가는 칸 하나다 (안의 항목은 그 페이지 머리글의 탭, ADR-0032) */
 function Entry({ entry, pathname, vertical }: { entry: NavEntry; pathname: string; vertical: boolean }) {
   if (!isGroup(entry)) return <Item item={entry} pathname={pathname} vertical={vertical} />;
-  if (entry.direct) {
-    return <Item item={{ href: entry.href, label: entry.label }} pathname={pathname} vertical={vertical} active={isGroupActive(pathname, entry)} />;
-  }
-  return vertical ? <Group group={entry} pathname={pathname} /> : <Dropdown group={entry} pathname={pathname} />;
+  return <Item item={{ href: entry.href, label: entry.label }} pathname={pathname} vertical={vertical} active={isGroupActive(pathname, entry)} />;
 }
 
-/** 주 메뉴: Life Log · Library · Work with me · About | Store ▾ · Showroom. blog: Library 묶음의 Blog 주소 (profile.yaml. 메뉴가 켜지는 주소를 정할 때만 쓴다) */
+/** 주 메뉴: Library · myStory · Work with me · About | Store · Showroom. blog: Library 묶음의 Blog 주소 (profile.yaml. 메뉴가 켜지는 주소를 정할 때만 쓴다) */
 export function NavLinks({ vertical = false, blog }: { vertical?: boolean; blog?: string }) {
   const pathname = usePathname() ?? "/";
   return (

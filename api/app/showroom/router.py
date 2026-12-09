@@ -6,6 +6,7 @@
   POST /services/{code}/reports                  신고 (IP 당 1시간 5번)
 올리는 회원 (Store 와 같은 표시 이름·약관 동의·차단을 쓴다: /api/store/me)
   GET  /me/services · POST /services · PATCH·DELETE /services/{code}   (고치기·지우기는 운영자도 한다)
+                                                            POST·PATCH 의 date: 서비스의 날짜 (YYYY-MM-DD, 없으면 등록하는 날, ADR-0034)
   PUT  /uploads/{code}/icon · /uploads/{code}/screenshot   (그림 원본. nginx 의 /api/showroom/uploads 본문 한도 안.
                                                             screenshot 은 예전 화면 그림 한 장. 새 화면은 gallery 를 쓴다)
   PUT  /services/{code}/page · PUT /uploads/{code}/gallery  소개 자료와 그림 모음 (ADR-0013)
@@ -54,6 +55,7 @@ from ..store.router import (
     SessionDep,
     _admin,
     _field,
+    _post_date,
     _publisher,
     _ready_publisher,
     _signed_in,
@@ -141,6 +143,8 @@ class ServiceIn(BaseModel):
     summary: str = Field(default="", max_length=800)
     description: str = Field(default="", max_length=40000)
     category: str = Field(default="other", max_length=40)
+    # 서비스의 날짜 (YYYY-MM-DD, ADR-0034). 없으면 등록하는 날
+    date: str | None = Field(default=None, max_length=20)
 
 
 class ServicePatch(BaseModel):
@@ -149,6 +153,7 @@ class ServicePatch(BaseModel):
     summary: str | None = Field(default=None, max_length=800)
     description: str | None = Field(default=None, max_length=40000)
     category: str | None = Field(default=None, max_length=40)
+    date: str | None = Field(default=None, max_length=20)
 
 
 # ── 누구나 ──
@@ -292,11 +297,13 @@ def create_service(body: ServiceIn, db: DbDep, settings: SettingsDep, session: S
     user = _signed_in(db, session)
     publisher = _ready_publisher(db, settings, user)
     now = utcnow()
-    if service.submissions_24h(db, user.id, now) >= service.DAILY_SUBMISSIONS:
-        raise api_error(status.HTTP_429_TOO_MANY_REQUESTS, "daily_limit", f"24시간 동안 등록할 수 있는 서비스({service.DAILY_SUBMISSIONS}개)를 모두 썼습니다.")
-    total = db.scalar(select(func.count()).select_from(ShowroomService).where(ShowroomService.owner_id == user.id)) or 0
-    if total >= service.MAX_PER_USER:
-        raise api_error(status.HTTP_409_CONFLICT, "quota", f"서비스는 {service.MAX_PER_USER}개까지 둘 수 있습니다. 쓰지 않는 서비스를 지워 주세요.")
+    # 운영자는 24시간 등록 수·둘 수 있는 서비스 수 한도가 없다 (Store 의 limits_out 과 같은 규칙)
+    if not store.is_admin(settings, user):
+        if service.submissions_24h(db, user.id, now) >= service.DAILY_SUBMISSIONS:
+            raise api_error(status.HTTP_429_TOO_MANY_REQUESTS, "daily_limit", f"24시간 동안 등록할 수 있는 서비스({service.DAILY_SUBMISSIONS}개)를 모두 썼습니다.")
+        total = db.scalar(select(func.count()).select_from(ShowroomService).where(ShowroomService.owner_id == user.id)) or 0
+        if total >= service.MAX_PER_USER:
+            raise api_error(status.HTTP_409_CONFLICT, "quota", f"서비스는 {service.MAX_PER_USER}개까지 둘 수 있습니다. 쓰지 않는 서비스를 지워 주세요.")
     svc = ShowroomService(
         code=new_code(),
         owner_id=user.id,
@@ -308,6 +315,7 @@ def create_service(body: ServiceIn, db: DbDep, settings: SettingsDep, session: S
         created_at=now,
         updated_at=now,
     )
+    service.set_service_date(svc, _post_date(body.date, now) or store.local_day(now))
     while db.scalar(select(ShowroomService.id).where(ShowroomService.code == svc.code)) is not None:
         svc.code = new_code()
     db.add(svc)
@@ -339,7 +347,11 @@ def edit_service(code: str, body: ServicePatch, db: DbDep, settings: SettingsDep
     if svc.status == "rejected" and not as_admin:  # 반려된 서비스를 고치면 다시 검토를 받는다
         svc.status = "pending"
         svc.status_reason = ""
-    svc.updated_at = utcnow()
+    now = utcnow()
+    day = _post_date(body.date, now)
+    if day is not None:
+        service.set_service_date(svc, day)
+    svc.updated_at = now
     db.commit()
     return _edited_out(db, settings, svc, as_admin)
 

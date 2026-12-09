@@ -10,7 +10,7 @@ import { getLibrarySlugs, getOfficialStoreApps } from "@/lib/content";
 export const metadata: Metadata = {
   title: "Store",
   description:
-    "JohnnyStudio의 앱과 회원들이 직접 만든 Windows·Android·Mac·Linux 앱을 한곳에서 내려받는 곳. 회원 앱은 운영자가 검토하고 바이러스 검사를 거친 것만 공개합니다.",
+    "JohnnyStudio의 앱과 회원들이 직접 만든 Windows·Android·Mac·Linux 앱을 한곳에서 내려받는 곳. 회원 앱은 운영자가 검토해 승인한 것만 공개하고, 바이러스 검사 결과를 앱 화면에 그대로 표시합니다.",
 };
 
 /**
@@ -24,7 +24,7 @@ export default function StorePage() {
       <StoreHeader
         current="/store/"
         title="Store"
-        description="JohnnyStudio가 만든 앱과 회원들이 직접 만든 Windows·Android·Mac·Linux 앱을 한곳에서 내려받아 써 봅니다. 회원 앱은 운영자가 검토하고 바이러스 검사를 거친 것만 공개합니다."
+        description="JohnnyStudio가 만든 앱과 회원들이 직접 만든 Windows·Android·Mac·Linux 앱을 한곳에서 내려받아 써 봅니다. 회원 앱은 운영자가 검토해 승인한 것만 공개하고, 바이러스 검사 결과를 앱 화면에 그대로 표시합니다."
         actions={
           <>
             <ButtonLink href="/store/new/" variant="secondary">

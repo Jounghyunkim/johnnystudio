@@ -7,7 +7,7 @@ import { StoryTabs } from "../story-tabs";
 import { Breadcrumb, PageHeader } from "../ui";
 
 /**
- * Store ▾ 목록 페이지(전체 앱 · Windows 앱 · Android 앱 · Mac 앱 · Linux 앱)의 머리글 (2026-11-30 사용자 요청, ADR-0020).
+ * Store 목록 페이지(전체 앱 · Windows 앱 · Android 앱 · Mac 앱 · Linux 앱)의 머리글 (2026-11-30 사용자 요청, ADR-0020).
  * Story 와 같은 모양: 제목 위에 현재 위치(Store › Android 앱), 아래 가로줄에 Store 탭 (탭 컴포넌트는 Story 의 것을 함께 쓴다).
  * current: 이 페이지의 메뉴 주소 (lib/nav.ts 의 storeNav 항목 중 하나)
  */

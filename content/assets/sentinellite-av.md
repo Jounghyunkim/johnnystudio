@@ -3,7 +3,7 @@ title: SentinelLite-AV
 type: desktop-app
 summary: Rust로 만든 가벼운 Windows 악성코드 방어 도구. YARA-X 파일 검사, ETW 행위 감시(Sigma 규칙), 암호화 격리 보관소, 트레이 앱과 명령줄 도구를 제공합니다. (초기 버전)
 status: live
-date: 2026-11-16
+date: 2026-11-13
 tags: [보안, 데스크톱]
 icon: /media/sentinellite-av/icon.png
 requirements: Windows 10/11 (x64), WebView2 런타임 (없으면 설치 중에 자동으로 내려받습니다)

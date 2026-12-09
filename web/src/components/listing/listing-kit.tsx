@@ -76,6 +76,75 @@ export function PromptPreview({ kind, categories, msCategories, platform }: { ki
   );
 }
 
+type KitProps = {
+  kind: ListingKind;
+  /** Store 앱의 플랫폼 (ADR-0020). 프롬프트·양식이 그 플랫폼에 맞춰진다 */
+  platform?: StorePlatform;
+  categories: Record<string, string>;
+  msCategories: Record<string, string>;
+};
+
+/**
+ * 만드는 순서와 버튼들 (프롬프트 복사 · 양식 내려받기 · 항목 안내 · 프롬프트 내용 보기).
+ * before: 아직 불러올 곳이 없는 화면 (앱 올리기에서 파일을 올리기 전). 셋째 단계의 문구만 다르다
+ */
+function KitGuide({ titleId, kind, platform, categories, msCategories, before = false }: KitProps & { titleId: string; before?: boolean }) {
+  // Microsoft Store 제출용 항목은 Windows 앱과 웹 서비스의 편집 화면에만 있다 (listing-editor.tsx 의 msStore)
+  const msStore = kind === "showroom" || (platform ?? "windows") === "windows";
+  return (
+    <div>
+      <h2 id={titleId} className="flex items-center gap-2 text-base font-semibold text-fg">
+        <Sparkles aria-hidden="true" className="size-4 text-accent" />
+        AI로 소개 자료 만들기
+      </h2>
+      <ol className="mt-3 list-decimal space-y-1.5 pl-5 text-sm leading-relaxed text-fg-muted">
+        <li>
+          <strong className="font-semibold text-fg">프롬프트를 복사</strong>해 {kind === "store" ? "앱" : "서비스"} 저장소를 연 AI 코딩 도구(Claude Code, Gemini CLI 등)에 붙여 넣습니다.
+        </li>
+        <li>
+          AI가 코드를 읽고 소개 글·{kind === "showroom" ? "화면 캡처(Playwright)" : "화면 그림"}·아이콘을 만들어 <code className="font-mono text-xs">johnnystudio-listing.zip</code>으로 묶습니다.
+        </li>
+        {before ? (
+          <li>
+            앱 파일을 올리면 그 다음 화면에 &lsquo;소개 자료 불러오기&rsquo;가 나옵니다. 거기에 그 zip(또는 listing.md)을 놓으면 양식이 채워집니다. 확인하고 고친 뒤 검토를 요청하세요.
+          </li>
+        ) : (
+          <li>그 zip(또는 listing.md)을 아래에 놓으면 양식이 채워집니다. 확인하고 고친 뒤 검토를 요청하세요.</li>
+        )}
+        {msStore && (
+          <li>
+            같은 자료로 Microsoft Store 에도 올릴 수 있습니다. 항목과 글자 수가 Partner Center 와 같고, {before ? "양식의" : "아래"} &lsquo;Microsoft Store 제출용 항목&rsquo;에서 칸별로 복사합니다.
+          </li>
+        )}
+      </ol>
+      <div className="mt-4 flex flex-wrap items-center gap-3">
+        <PromptCopyButton kind={kind} platform={platform} categories={categories} msCategories={msCategories} />
+        <TemplateLink kind={kind} platform={platform} categories={categories} msCategories={msCategories} />
+        <Link href="/store/guide/" target="_blank" className="text-sm text-fg-muted underline underline-offset-4 hover:text-fg">
+          항목·양식 안내
+        </Link>
+      </div>
+      <div className="mt-3">
+        <PromptPreview kind={kind} platform={platform} categories={categories} msCategories={msCategories} />
+      </div>
+    </div>
+  );
+}
+
+/**
+ * 파일을 올리기 전에 미리 보는 AI 키트 (2026-12-07 사용자 요청: "App을 올리지 않더라도 프롬프트 및 양식등 확인할 수 있도록").
+ * 앱 올리기 화면은 파일을 올려 분석한 뒤에야 양식과 ListingKit 이 나온다. 그 전에 프롬프트·양식을 받아 소개 자료를 먼저 만들어 둘 수 있게 한다.
+ * 불러오기 칸은 없다 (채울 양식이 아직 없다)
+ */
+export function ListingKitPreview(props: KitProps) {
+  const id = useId();
+  return (
+    <section aria-labelledby={`${id}-title`} className={panelClass}>
+      <KitGuide titleId={`${id}-title`} before {...props} />
+    </section>
+  );
+}
+
 type ImportState = { step: "idle" } | { step: "reading"; name: string } | { step: "done"; summary: string; warnings: string[] } | { step: "error"; message: string };
 
 function summarize(imp: ImportedListing): string {
@@ -97,20 +166,7 @@ function summarize(imp: ImportedListing): string {
  * AI 키트 + 불러오기. onImport 가 양식에 값을 넣고, 넣으면서 생긴 알림을 돌려준다.
  * expected: 이 화면의 종류. 파일의 kind 가 다르면 알린다 (값은 채운다)
  */
-export function ListingKit({
-  kind,
-  platform,
-  categories,
-  msCategories,
-  onImport,
-}: {
-  kind: ListingKind;
-  /** Store 앱의 플랫폼 (ADR-0020). 프롬프트·양식이 그 플랫폼에 맞춰진다 */
-  platform?: StorePlatform;
-  categories: Record<string, string>;
-  msCategories: Record<string, string>;
-  onImport: (imp: ImportedListing) => Promise<string[]>;
-}) {
+export function ListingKit({ kind, platform, categories, msCategories, onImport }: KitProps & { onImport: (imp: ImportedListing) => Promise<string[]> }) {
   const [state, setState] = useState<ImportState>({ step: "idle" });
   const [dragging, setDragging] = useState(false);
   const inputId = useId();
@@ -137,32 +193,7 @@ export function ListingKit({
 
   return (
     <section aria-labelledby={`${inputId}-title`} className={cx(panelClass, "space-y-5")}>
-      <div>
-        <h2 id={`${inputId}-title`} className="flex items-center gap-2 text-base font-semibold text-fg">
-          <Sparkles aria-hidden="true" className="size-4 text-accent" />
-          AI로 소개 자료 만들기
-        </h2>
-        <ol className="mt-3 list-decimal space-y-1.5 pl-5 text-sm leading-relaxed text-fg-muted">
-          <li>
-            <strong className="font-semibold text-fg">프롬프트를 복사</strong>해 {kind === "store" ? "앱" : "서비스"} 저장소를 연 AI 코딩 도구(Claude Code, Gemini CLI 등)에 붙여 넣습니다.
-          </li>
-          <li>
-            AI가 코드를 읽고 소개 글·{kind === "showroom" ? "화면 캡처(Playwright)" : "화면 그림"}·아이콘을 만들어 <code className="font-mono text-xs">johnnystudio-listing.zip</code>으로 묶습니다.
-          </li>
-          <li>그 zip(또는 listing.md)을 아래에 놓으면 양식이 채워집니다. 확인하고 고친 뒤 검토를 요청하세요.</li>
-          <li>같은 자료로 Microsoft Store 에도 올릴 수 있습니다. 항목과 글자 수가 Partner Center 와 같고, 아래 &lsquo;Microsoft Store 제출용 항목&rsquo;에서 칸별로 복사합니다.</li>
-        </ol>
-        <div className="mt-4 flex flex-wrap items-center gap-3">
-          <PromptCopyButton kind={kind} platform={platform} categories={categories} msCategories={msCategories} />
-          <TemplateLink kind={kind} platform={platform} categories={categories} msCategories={msCategories} />
-          <Link href="/store/guide/" target="_blank" className="text-sm text-fg-muted underline underline-offset-4 hover:text-fg">
-            항목·양식 안내
-          </Link>
-        </div>
-        <div className="mt-3">
-          <PromptPreview kind={kind} platform={platform} categories={categories} msCategories={msCategories} />
-        </div>
-      </div>
+      <KitGuide titleId={`${inputId}-title`} kind={kind} platform={platform} categories={categories} msCategories={msCategories} />
 
       <div
         onDragOver={(e) => {

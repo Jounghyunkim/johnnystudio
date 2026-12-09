@@ -55,9 +55,14 @@ process:
     github: Release
     summary: 승인된 버전을 최종본으로 고정해 전달합니다.
 
+# 운영자 소개: About 의 '만드는 사람' (2026-12-05 사용자가 준 문구 그대로)
+owner:
+  name: 김정현
+  intro: 안녕하세요 저는 JohnnyStudio의 김정현 입니다. 모두가 함께 하는 JohnnyStudio를 꿈꿔봅니다.
+
 contact:
-  # TODO(content): 공개할 연락용 이메일 주소 (ideation §9-4)
-  note: 연락처를 준비하고 있습니다.
+  # 공개 연락용 이메일 (2026-12-05 사용자 확인, ideation §9-4)
+  email: gadians2001@gmail.com
 
 # 외부 채널 (GitHub, YouTube 등). 예: - { label: GitHub, href: https://github.com/<계정> }
 links: []
@@ -95,7 +100,7 @@ landing:
     - q: 방문 기록을 추적하나요?
       a: 아니요. 추적 쿠키와 분석 스크립트를 쓰지 않습니다. 쿠키는 로그인했을 때 로그인 유지에만 씁니다.
     - q: 가입하면 어떤 정보를 저장하나요?
-      a: 이메일 주소와 비밀번호뿐입니다. 비밀번호는 되돌릴 수 없게 변환한 값만 저장해서 운영자도 알 수 없습니다.
+      a: 이메일 주소, 표시 이름, 비밀번호뿐입니다. 표시 이름은 실명이 아니어도 됩니다. 비밀번호는 되돌릴 수 없게 변환한 값만 저장해서 운영자도 알 수 없습니다.
       link:
         label: 개인정보처리방침
         href: /privacy/

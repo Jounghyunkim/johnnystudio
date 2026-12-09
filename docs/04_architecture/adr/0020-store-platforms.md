@@ -1,6 +1,6 @@
 # ADR-0020: Store 를 'Store ▾'(전체 앱 · Windows 앱 · Android 앱 · Mac 앱 · Linux 앱)로 나누고, 플랫폼마다 그 형식의 앱을 올린다
 
-- **상태**: 제안됨
+- **상태**: 채택됨 (2026-12-05 일괄 확정: 사용자 지시 "모든 단계에 대해서 권고 사항으로 구현"). 헤더의 펼침 메뉴(Store ▾)는 [ADR-0032](0032-mystory-store-direct.md) 가 바꾼다: 펼치지 않고 '전체 앱'으로. 플랫폼별 주소·탭은 그대로다
 - **날짜**: 2026-11-30
 - **관련**: [ADR-0012](0012-member-store.md) (회원 Store: Windows 파일만 → 이 ADR 이 넓힌다), [ADR-0013](0013-listing-kit.md) (소개 자료, Microsoft Store 항목),
   [ADR-0016](0016-android-app-type.md) (재검토 조건 "회원이 안드로이드 앱을 올리게 하면 Store 에 Android 를 받을지 다시 정한다"), [ADR-0018](0018-story-menu.md) (Story ▾ 메뉴·탭 모양),

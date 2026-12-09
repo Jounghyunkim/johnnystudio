@@ -230,7 +230,7 @@ export function createAdminStore(paths: AdminPaths) {
     };
     const log = read("lifelog.yaml");
     if (Array.isArray(log)) {
-      for (const e of log as Array<Record<string, unknown>>) add(e?.asset, `Life Log: ${asString(e?.date) ?? ""} ${asString(e?.title) ?? ""}`.trim());
+      for (const e of log as Array<Record<string, unknown>>) add(e?.asset, `myStory: ${asString(e?.date) ?? ""} ${asString(e?.title) ?? ""}`.trim());
     }
     const profile = read("profile.yaml") as { services?: Array<Record<string, unknown>> } | null;
     for (const s of profile?.services ?? []) {

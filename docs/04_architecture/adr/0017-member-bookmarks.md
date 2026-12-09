@@ -1,6 +1,6 @@
 # ADR-0017: 회원의 즐겨찾기는 계정(DB)에 두고, 비회원은 지금처럼 브라우저에 둔다
 
-- **상태**: 제안됨
+- **상태**: 채택됨 (2026-12-05 일괄 확정: 사용자 지시 "모든 단계에 대해서 권고 사항으로 구현")
 - **날짜**: 2026-11-27
 - **관련**: [ideation §3-3](../../ideation.md) (My Studio Phase 1 → 2: 로그인하면 동기화), [ADR-0007](0007-magic-link-auth-api.md) (인증은 FastAPI 하나),
   [ADR-0008](0008-password-login.md), [ADR-0015](0015-library-as-official-view.md) (즐겨찾기 값은 하나)

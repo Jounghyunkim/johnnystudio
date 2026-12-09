@@ -6,6 +6,7 @@ import { StoryHeader } from "@/components/story-header";
 import { ButtonLink, Container, cx } from "@/components/ui";
 import { getAssets, toSummary } from "@/lib/content";
 import { TYPE_LABELS } from "@/lib/labels";
+import { HISTORY_NAV } from "@/lib/nav";
 import { STORY_KINDS_FROM_ASSETS, storyHref, type StoryKind } from "@/lib/story";
 import { TYPE_STYLE } from "@/lib/type-style";
 
@@ -51,12 +52,12 @@ export default async function StoryKindPage({ params }: Props) {
             <Icon aria-hidden="true" className={cx("mx-auto size-8", TYPE_STYLE[kind.type].ink)} />
             <p className="mt-4 font-semibold text-fg">{label} 작품을 준비하고 있습니다</p>
             <p className="mx-auto mt-2 max-w-md text-sm text-fg-muted">
-              공개하면 여기에 모입니다. 그동안 Library의 앱과 웹 서비스, Life Log의 기록을 둘러보세요.
+              공개하면 여기에 모입니다. 그동안 Library의 앱과 웹 서비스, myStory의 기록을 둘러보세요.
             </p>
             <div className="mt-6 flex flex-wrap justify-center gap-3">
               <ButtonLink href="/library/">Library 둘러보기</ButtonLink>
-              <ButtonLink href="/log/" variant="secondary">
-                Life Log
+              <ButtonLink href={HISTORY_NAV.href} variant="secondary">
+                {HISTORY_NAV.label}
               </ButtonLink>
             </div>
           </div>

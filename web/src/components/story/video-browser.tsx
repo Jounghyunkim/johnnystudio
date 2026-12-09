@@ -6,6 +6,7 @@ import { useEffect } from "react";
 
 import { useIsClient } from "@/lib/bookmarks";
 import { formatDate } from "@/lib/format";
+import { HISTORY_NAV } from "@/lib/nav";
 import { loadRemote, useRemote } from "@/lib/store";
 import { type StoryVideo, type StoryVideoList, VIDEO_LIST_KEY, VIDEO_NEW_HREF, countPublished, plainExcerpt, storyApi, videoHref } from "@/lib/story-video";
 
@@ -66,11 +67,11 @@ export function VideoBrowser() {
         ) : (
           <>
             <p className="mt-4 font-semibold text-fg">영상을 준비하고 있습니다</p>
-            <p className="mx-auto mt-2 max-w-md text-sm text-fg-muted">공개하면 여기에 모입니다. 그동안 Library의 앱과 웹 서비스, Life Log의 기록을 둘러보세요.</p>
+            <p className="mx-auto mt-2 max-w-md text-sm text-fg-muted">공개하면 여기에 모입니다. 그동안 Library의 앱과 웹 서비스, myStory의 기록을 둘러보세요.</p>
             <div className="mt-6 flex flex-wrap justify-center gap-3">
               <ButtonLink href="/library/">Library 둘러보기</ButtonLink>
-              <ButtonLink href="/log/" variant="secondary">
-                Life Log
+              <ButtonLink href={HISTORY_NAV.href} variant="secondary">
+                {HISTORY_NAV.label}
               </ButtonLink>
             </div>
           </>
@@ -85,7 +86,7 @@ export function VideoBrowser() {
       <p className="mb-5 text-sm text-fg-subtle">
         영상 {videos.length}개{admin && shown !== videos.length && ` · 공개 ${shown} · 비공개 ${videos.length - shown} (비공개는 운영자에게만 보입니다)`}
       </p>
-      <ul className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+      <ul className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
         {videos.map((v) => (
           <VideoCard key={v.code} video={v} />
         ))}

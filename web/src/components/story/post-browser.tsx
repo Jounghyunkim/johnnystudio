@@ -6,6 +6,7 @@ import { useEffect } from "react";
 
 import { useIsClient } from "@/lib/bookmarks";
 import { formatDate } from "@/lib/format";
+import { HISTORY_NAV } from "@/lib/nav";
 import { loadRemote, useRemote } from "@/lib/store";
 import { HANDWRITING_HREF, POST_LIST_KEY, POST_NEW_HREF, type StoryPost, type StoryPostList, countPublishedPosts, postApi, postHref } from "@/lib/story-post";
 
@@ -70,11 +71,11 @@ export function PostBrowser() {
         ) : (
           <>
             <p className="mt-4 font-semibold text-fg">글을 준비하고 있습니다</p>
-            <p className="mx-auto mt-2 max-w-md text-sm text-fg-muted">공개하면 여기에 모입니다. 그동안 Library의 앱과 웹 서비스, Life Log의 기록을 둘러보세요.</p>
+            <p className="mx-auto mt-2 max-w-md text-sm text-fg-muted">공개하면 여기에 모입니다. 그동안 Library의 앱과 웹 서비스, myStory의 기록을 둘러보세요.</p>
             <div className="mt-6 flex flex-wrap justify-center gap-3">
               <ButtonLink href="/library/">Library 둘러보기</ButtonLink>
-              <ButtonLink href="/log/" variant="secondary">
-                Life Log
+              <ButtonLink href={HISTORY_NAV.href} variant="secondary">
+                {HISTORY_NAV.label}
               </ButtonLink>
             </div>
           </>
@@ -89,7 +90,7 @@ export function PostBrowser() {
       <p className="mb-5 text-sm text-fg-subtle">
         글 {posts.length}편{admin && shown !== posts.length && ` · 공개 ${shown} · 비공개 ${posts.length - shown} (비공개는 운영자에게만 보입니다)`}
       </p>
-      <ul className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+      <ul className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
         {posts.map((p) => (
           <PostCard key={p.code} post={p} />
         ))}

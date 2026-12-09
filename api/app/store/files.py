@@ -6,6 +6,7 @@
     icons/<앱 코드>.png        앱 아이콘 (Pillow 로 다시 그린 PNG 만)
 
 운영에서는 nginx 가 files/ 를 internal location 으로 내준다 (X-Accel-Redirect). 바깥에서 직접 열 수 없다.
+nginx 일꾼(www-data)은 이 서비스와 계정이 달라서, nginx 가 읽는 폴더·파일은 권한을 따로 맞춘다 (let_nginx_read).
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ import logging
 import os
 import re
 import secrets
+import stat
 import unicodedata
 from pathlib import Path
 
@@ -66,6 +68,27 @@ def new_upload_id() -> str:
 
 def new_storage_key() -> str:
     return secrets.token_hex(20)
+
+
+# nginx 가 직접 읽어 보내는 폴더·파일의 권한 (Store 의 files/, Story 의 videos/).
+# '그 밖의 계정'에게 폴더는 지나가기(x)만, 파일은 읽기(r)만 준다: 폴더 목록을 볼 수 없고 이름이 무작위 키라서 이름을 모르면 찾지 못한다.
+# 다른 폴더(uploads·icons·thumbs …)는 API 만 읽으므로 0750·0640 그대로다
+SERVED_DIR_MODE = 0o751
+SERVED_FILE_MODE = 0o644
+
+
+def let_nginx_read(path: Path) -> None:
+    """nginx 가 이 파일을 열 수 있게 폴더와 파일의 권한을 맞춘다. 이미 맞으면 아무것도 하지 않는다.
+
+    업로드 조각(0640)을 옮겨 온 파일, 사본에서 되살린 파일도 내보내기 직전에 여기서 바로잡힌다.
+    (2026-12-05: 폴더 0750·파일 0640 이라 운영의 내려받기가 모두 403 이었다)
+    """
+    for p, mode in ((path.parent, SERVED_DIR_MODE), (path, SERVED_FILE_MODE)):
+        try:
+            if stat.S_IMODE(p.stat().st_mode) != mode:
+                p.chmod(mode)
+        except OSError as err:
+            log.error("권한을 맞추지 못했다 (nginx 가 읽지 못하면 내려받기가 403 이다): %s (%s)", p.name, err.strerror)
 
 
 def remove(path: Path) -> None:

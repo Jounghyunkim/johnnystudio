@@ -2,7 +2,7 @@
 
 > **Last Updated**: 2026-12-05
 > 결정 배경: [ADR-0004](adr/0004-nextjs-static-export.md) (Next.js 정적 내보내기), [ADR-0005](adr/0005-file-based-content.md) (파일 콘텐츠),
-> [ADR-0002](adr/0002-deploy-home-server-nginx.md) · [ADR-0006](adr/0006-cloudflare-tunnel.md) (배포·공개), [ADR-0007](adr/0007-magic-link-auth-api.md) (회원 API·해시 CSP),
+> [ADR-0002](adr/0002-deploy-home-server-nginx.md) · [ADR-0029](adr/0029-direct-public-route.md) (배포·직접 공개. Tunnel 은 [ADR-0006](adr/0006-cloudflare-tunnel.md)), [ADR-0031](adr/0031-build-snapshot.md) (빌드 스냅샷), [ADR-0007](adr/0007-magic-link-auth-api.md) (회원 API·해시 CSP),
 > [ADR-0008](adr/0008-password-login.md) (비밀번호 로그인), [ADR-0009](adr/0009-local-portfolio-manager.md) · [ADR-0010](adr/0010-admin-on-public-dev-server.md) (작품 관리),
 > [ADR-0012](adr/0012-member-store.md) (회원 Store)
 
@@ -16,11 +16,10 @@
  │     ▼                        │ ─────────────────────▶ │   current → releases/…   (nginx root)      │
  │ web/  Next.js → next build   │  (검사 통과 시에만)     │   files/<slug>/…    ← exe·zip (/files/)    │
  │     ▼                        │                        │                                            │
- │ web/out  (정적 HTML·JS·CSS)  │                        │ nginx 127.0.0.1:8081 ◀── cloudflared ◀──┐  │
- └──────────────────────────────┘                        └─────────────────────────────────────────│──┘
-                                                                                       Cloudflare (HTTPS)
+ │ web/out  (정적 HTML·JS·CSS)  │                        │ nginx 127.0.0.1:8081 ◀── nginx 443 ◀────┐  │
+ └──────────────────────────────┘                        └───────────────────── (Let's Encrypt) ───│──┘
                                                                                                   ▲
-                                                                                               방문자
+                                                                                    방문자 (HTTPS, 직접: ADR-0029)
 
  nginx 127.0.0.1:8081 ─┬─ /            → /opt/johnnystudio/current (정적 파일)
                        ├─ /files/      → /opt/johnnystudio/files
@@ -32,6 +31,9 @@
 ```
 
 - 공개 페이지는 모두 미리 만든 정적 파일이다. 서버에서 도는 코드는 회원·Store API(`/api/`) 하나뿐이다.
+- **빌드 스냅샷** ([ADR-0031](adr/0031-build-snapshot.md)): 빌드 직전에 `web/scripts/snapshot-official.mjs` 가 이 기기의 API 에서 공개 목록(공식 앱·서비스, 공개 영상, 글 수, 부모 노드)을 읽어 `web/.snapshot/official.json` 에 두고, 홈·Library·myStory 가 그 값으로 HTML 을 만든다. 브라우저는 뒤이어 `/api/` 를 읽어 바뀐 것만 맞춘다. `deploy.sh` 는 운영 API(8082)에서 읽고, 읽지 못하면 배포를 멈춘다.
+- **위 그림은 출시 빌드를 설치한 뒤의 구조다.** 2026-12-05 현재 바깥 443 은 개발 서버(`127.0.0.1:4000`)로 넘어간다 (deploy/README §0).
+- CI: `.github/workflows/check.yml` 이 push·PR 마다 `scripts/check.sh` 를 돌린다 (2026-12-05 추가, GitHub 에서 도는 것은 아직 확인하지 못했다 `[확인 필요]`).
 - Store 의 회원 앱은 빌드된 HTML 에 없다. `/store/` 페이지(정적 셸)가 브라우저에서 `/api/store/` 를 읽는다. 함께 보이는 Library 의 앱('공식')은 빌드 때 `content/` 에서 넣는다 (§4-1).
 - 같은 nginx 의 Arkurator 백엔드(80/443 → 127.0.0.1:8000)와 포트·DB 가 분리되어 있다.
 
@@ -40,13 +42,14 @@
 ```
 JohnnyStudio/
 ├── web/                    Next.js 앱 (프론트엔드)
-│   ├── src/app/            페이지 (App Router): /, library, library/[slug], log, about, work, studio,
+│   ├── src/app/            페이지 (App Router): /, library, library/[slug], history (log 는 넘겨 주는 페이지), about, work, studio,
+│   │                       robots.ts · sitemap.ts (lib/site-url.ts 의 주소·검색 허용 값으로 만든다), favicon.ico,
 │   │                       login, login/verify, account, privacy, not-found, admin(page.dev.tsx: 개발 서버 전용)
 │   ├── src/components/     화면 조각. viewers/ 는 유형별 뷰어, auth/ 는 로그인·계정, admin/ 은 작품 관리 화면, store/ 는 회원 Store, story/ 는 Story 영상·글
 │   ├── src/lib/            schema(콘텐츠 형식) · content(읽기·검증, 서버 전용) · auth(회원 API 클라이언트) · store(Store 클라이언트) · filter · bookmarks …
 │   │                       admin/ (작품 관리: 파일 읽기·쓰기·검사·HTTP 서버·화면 클라이언트)
-│   ├── scripts/            inject-csp.mjs (빌드 뒤 페이지마다 CSP 해시 <meta>), admin/ (관리 CLI·서버 진입점, TS 해석 훅)
-│   ├── public/             robots.txt, media/<slug>/ 이미지
+│   ├── scripts/            snapshot-official.mjs (빌드 전에 공개 목록을 .snapshot/official.json 으로, ADR-0031), inject-csp.mjs (빌드 뒤 페이지마다 CSP 해시 <meta>), admin/ (관리 CLI·서버 진입점, TS 해석 훅)
+│   ├── public/             og.png (공유 그림, scripts/make_og_image.py 로 만든다), media/<slug>/ 이미지
 │   └── out/                빌드 결과 (git 에 넣지 않음)
 ├── api/                    회원·Store API (FastAPI, Python 3.14, uv)
 │   ├── app/                main(앱·CSRF 검사) · auth(엔드포인트) · db(테이블) · security · mailer · config · lifelog(Life Log 의 부모 노드, ADR-0025)
@@ -71,7 +74,7 @@ JohnnyStudio/
 
   | 컴포넌트 | 하는 일 |
   |---|---|
-  | `nav-links` | 현재 메뉴 표시, Store ▾ 펼침(`<details>`, 바깥 누르기·Esc 로 닫기), 모바일 메뉴 닫기. Library 는 펼치지 않는 링크다 (ADR-0027) |
+  | `nav-links` | 현재 메뉴 표시, 모바일 메뉴 닫기. Library·Store 는 펼치지 않는 링크다 (ADR-0027·0032) |
   | `story-tabs` | Story 아래 페이지의 탭 줄: 좁은 화면에서 지금 탭을 가운데로 옮긴다 (탭·지금 탭 표시는 빌드된 HTML 에 있다. 머리글은 서버 컴포넌트 `story-header`) |
   | `library-browser` | 검색·유형 필터·정렬 (주소의 `?q=&type=&sort=`) |
   | `star-button` · `studio-link` · `studio-view` | 즐겨찾기 (`lib/bookmarks.ts`: 회원은 `/api/account/bookmarks`, 비회원은 localStorage, ADR-0017) |
@@ -117,7 +120,7 @@ JohnnyStudio/
 - 스키마: 운영 DB 설치 전이라 그대로 고친다. 개발 SQLite 는 스키마가 다르면 다시 만들고, 운영 DB 는 시작을 멈춘다 (설치 뒤부터 Alembic)
 - 개발: `./scripts/dev.sh` 가 API(127.0.0.1:3001, SQLite `api/data/dev.sqlite3`)도 띄운다. 메일은 터미널에 찍힌다(`api/.env.local` 에 SMTP 를 적으면 진짜로 보낸다). Next 개발 서버의 rewrites 가 `/api/` 를 넘긴다.
   - 접속 주소는 세 곳이 알아야 한다: Next 의 `allowedDevOrigins`(모르면 HMR 을 막아 **화면이 하이드레이션되지 않는다**), API 의 허용 출처(CSRF), 메일 링크 주소. `dev.sh` 가 `HOST`·`PUBLIC_URL` 로 셋을 함께 맞춘다. 밖에서 들어오는 주소가 여럿이면 `PUBLIC_URL` 에 쉼표로 모두 적는다 (첫 주소가 메일 링크). 빠진 주소로 들어오면 그 화면의 버튼(테마·즐겨찾기·로그인)이 동작하지 않는다 (2026-11-22, `johnnystudio.net` 으로 겪음).
-  - 저장소 밖 설정 (2026-11-22 확인): `johnnystudio.net`·`www` 는 집 공인 IP 를 가리키고, 이 서버 nginx 사이트 `/etc/nginx/sites-available/johnnystudio.net`(certbot, 2026-11-16)이 443 을 받아 `127.0.0.1:4000` 으로 넘긴다 (WebSocket 헤더 포함). 지금은 개발 서버가 4000 에서 받는다. §1 의 운영 구조(Tunnel → 127.0.0.1:8081)와 다르다 `[확인 필요: 공개 방식 결정]`
+  - 저장소 밖 설정 (2026-11-22 확인): `johnnystudio.net`·`www` 는 집 공인 IP 를 가리키고, 이 서버 nginx 사이트 `/etc/nginx/sites-available/johnnystudio.net`(certbot, 2026-11-16)이 443 을 받아 `127.0.0.1:4000` 으로 넘긴다 (WebSocket 헤더 포함). 지금은 개발 서버가 4000 에서 받는다. 2026-12-05 결정 ([ADR-0029](adr/0029-direct-public-route.md)): 이 직접 경로를 유지하고, 출시 빌드를 설치한 뒤 443 블록이 넘기는 곳만 `127.0.0.1:8081` 로 바꾼다 (deploy/README §0·§4). 그때까지 `/admin/`·API 명세는 nginx 조각(`johnnystudio-dev-guard.conf`)으로 막는다
   - Next 개발 프록시는 방문자가 보낸 `X-Real-IP` 를 그대로 넘기므로 개발 API 는 그 헤더를 믿지 않는다 (`JOHNNYSTUDIO_TRUST_PROXY_IP=0`).
 - 설정: 환경 변수 `JOHNNYSTUDIO_*` (`api/app/config.py`). 운영 값은 `/opt/johnnystudio/api.env` (예시 `deploy/api.env.example`)
 
@@ -128,7 +131,7 @@ JohnnyStudio/
 - 운영자(`JOHNNYSTUDIO_STORE_ADMINS`)가 `/store/manage/` 에서 승인해야 공개된다. 운영은 '탐지 없음'이어야 승인할 수 있다
 - 내려받기: API 가 공개 여부를 확인하고 `X-Accel-Redirect` 로 nginx 에 넘긴다. 파일 이름은 무작위 키, 응답은 `attachment`·`octet-stream`·`nosniff`·`CSP: sandbox`
 - 데이터: `store_*` 테이블 5개 + `/opt/johnnystudio/store/{uploads,files,icons}`. 회원이 탈퇴하면 그 회원의 앱·파일을 지운다
-- 메뉴는 **Store ▾**(전체 앱 · Windows 앱 · Android 앱 · Mac 앱 · Linux 앱, `/store/<플랫폼>/` 은 `?platform=` 으로 거른 같은 목록)
+- 메뉴의 **Store** 는 바로 '전체 앱'으로 가고(ADR-0032), 머리글 탭이 플랫폼을 나눈다 (전체 앱 · Windows 앱 · Android 앱 · Mac 앱 · Linux 앱, `/store/<플랫폼>/` 은 `?platform=` 으로 거른 같은 목록)
 - 목록에는 Library 의 공개된 앱(데스크톱 앱·APK 가 있는 안드로이드 앱)도 '공식'으로 함께 나온다 (`getOfficialStoreApps()` → 빌드된 HTML). Store DB 에 사본을 두지 않는다
 - 자세한 것: [Store 기능 명세](../02_planning/features/store.md), 설치: [deploy/README.md §3-7](../../deploy/README.md)
 
@@ -222,7 +225,7 @@ Next 개발 서버 rewrites (개발 단계에서만) ──▶ 관리 서버 127
 ## 9. 이후 구조 (ADR-0007 기준)
 
 ```
-방문자 → Cloudflare → cloudflared → nginx ─┬─ /           → 정적 파일 (해시 CSP)
+방문자 → nginx 443 (TLS) → nginx 8081 ────┬─ /           → 정적 파일 (해시 CSP)
                                           ├─ /api/       → FastAPI (인증 단일 권위 ✅, 즐겨찾기 ✅, Client Room)
                                           └─ /files/     → 정적 파일
                                 FastAPI ──┬─ PostgreSQL (회원 ✅, 즐겨찾기 ✅, 룸·이슈·댓글)

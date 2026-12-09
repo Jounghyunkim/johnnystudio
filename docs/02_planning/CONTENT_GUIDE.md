@@ -43,6 +43,8 @@ npm --prefix web run admin -- unpublish my-tool
 | 작품 추가·수정 | `content/assets/<slug>.md` (파일 하나 = 작품 하나, 파일명 = 주소) |
 | Life Log 마일스톤 | `content/lifelog.yaml` |
 | 홈·About·Work with me 문구, 서비스, 연락처 | `content/profile.yaml` |
+| About 의 '만드는 사람' (운영자 이름과 소개 글) | `content/profile.yaml` 의 `owner` (`name`·`intro`. 없으면 '준비 중' 안내와 연락처만 보인다, 2026-12-05) |
+| Work with me 의 '할 수 있는 일' | `content/profile.yaml` 의 `services` (항목마다 `title`·`summary`·`related`: 관련 작품의 slug 목록, 없으면 `[]`) |
 | Library 페이지 머리글의 Blog 탭·바닥글의 Blog (바깥 블로그 주소, 새 탭) | `content/profile.yaml` 의 `blog` (ADR-0018 · ADR-0027) |
 | 홈(랜딩)의 단계·자주 묻는 질문·마지막 안내 | `content/profile.yaml` 의 `landing` (답은 지금 실제로 동작하는 것만 쓴다. 링크는 `/` 로 시작하는 사이트 안 주소) |
 | 개인정보처리방침 같은 문서 페이지 | `content/pages/<slug>.md` (머리말: `title`·`description`·`updated`, 본문 Markdown). 지금 `privacy`·`store-terms` (Store 이용약관의 `updated` 를 바꾸면 `api/app/store/service.py` 의 `TERMS_VERSION` 도 같게) |

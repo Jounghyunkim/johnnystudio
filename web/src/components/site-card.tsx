@@ -107,7 +107,7 @@ export function SiteCard({
 
 /** 웹 서비스 카드 목록: 휴대폰 한 장, 768px 부터 두 장 */
 export function SiteGrid({ children }: { children: ReactNode }) {
-  return <ul className="grid gap-6 md:grid-cols-2">{children}</ul>;
+  return <ul className="grid grid-cols-1 gap-6 md:grid-cols-2">{children}</ul>;
 }
 
 /** 주소의 호스트 (잘못된 주소면 빈 글자) */

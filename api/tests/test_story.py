@@ -340,6 +340,9 @@ def test_accel_redirect_in_production_style(story_settings: Settings, mailer: Fa
         assert r.status_code == 200 and r.content == b""
         assert r.headers["x-accel-redirect"].startswith("/_story_videos/") and r.headers["x-accel-redirect"].endswith(".mp4")
         assert r.headers["content-type"] == "video/mp4" and r.headers["cache-control"].startswith("private")
+        # nginx 일꾼(www-data)이 읽을 수 있어야 한다 (Store 의 files/ 와 같다)
+        path = story_settings.story_dir / "videos" / r.headers["x-accel-redirect"].rsplit("/", 1)[1]
+        assert path.stat().st_mode & 0o777 == 0o644 and path.parent.stat().st_mode & 0o777 == 0o751
 
 
 def test_account_deletion_keeps_videos(people: Accounts, story_settings: Settings) -> None:

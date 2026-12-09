@@ -13,7 +13,7 @@ from sqlalchemy import select
 
 from app.config import Settings
 from app.showroom import service
-from app.showroom.models import ShowroomReport, ShowroomService
+from app.showroom.models import ShowroomReport, ShowroomService, ShowroomServiceDate
 from tests.conftest import FakeMailer, make_client
 from tests.test_store import ADMIN, Accounts, become_publisher
 
@@ -266,6 +266,26 @@ def test_daily_limit(people: Accounts, monkeypatch) -> None:  # noqa: ANN001
     assert dev.post("/api/showroom/services", json={"name": "셋째", "url": SITE_URL}).json()["detail"]["code"] == "daily_limit"
 
 
+def test_admin_has_no_submission_limits(people: Accounts, monkeypatch) -> None:  # noqa: ANN001
+    """운영자는 24시간 등록 수·둘 수 있는 서비스 수 한도가 없다. 회원의 한도는 그대로다"""
+    monkeypatch.setattr(service, "DAILY_SUBMISSIONS", 2)
+    monkeypatch.setattr(service, "MAX_PER_USER", 3)
+    admin = people.use(ADMIN)
+    become_publisher(admin, "JohnnyStudio")
+    for i in range(5):
+        submit(admin, name=f"공식 {i}")
+    assert len(admin.get("/api/showroom/me/services").json()["services"]) == 5
+
+    dev = people.use("dev@example.com")
+    become_publisher(dev)
+    submit(dev)
+    submit(dev, name="둘째")
+    assert dev.post("/api/showroom/services", json={"name": "셋째", "url": SITE_URL}).json()["detail"]["code"] == "daily_limit"
+    monkeypatch.setattr(service, "DAILY_SUBMISSIONS", 10)
+    submit(dev, name="셋째")
+    assert dev.post("/api/showroom/services", json={"name": "넷째", "url": SITE_URL}).json()["detail"]["code"] == "quota"
+
+
 def test_account_deletion_removes_services(people: Accounts, store_settings: Settings) -> None:
     dev = people.use("dev@example.com")
     become_publisher(dev)
@@ -280,3 +300,56 @@ def test_account_deletion_removes_services(people: Accounts, store_settings: Set
         report = s.scalars(select(ShowroomReport)).one()
         assert report.service_id is None and report.service_code == code
     assert list((store_settings.store_dir / "showroom" / "icons").iterdir()) == []
+
+
+# ── 서비스의 날짜 (ADR-0034) ──
+
+
+def test_service_date_defaults_to_today_and_can_be_changed(people: Accounts) -> None:
+    from app.db import utcnow
+    from app.store.service import local_day
+
+    dev = people.use("dev@example.com")
+    become_publisher(dev)
+    today = local_day(utcnow()).isoformat()
+    svc = submit(dev)
+    assert (svc["date"], svc["date_set"]) == (today, True)
+    old = submit(dev, name="옛 서비스", url="https://old.example.com/", date="2025-12-19")
+    assert old["date"] == "2025-12-19"
+    code = old["code"]
+    assert dev.patch(f"/api/showroom/services/{code}", json={"summary": "새 소개"}).json()["date"] == "2025-12-19"
+    assert dev.patch(f"/api/showroom/services/{code}", json={"date": "2025-11-30"}).json()["date"] == "2025-11-30"
+    assert dev.patch(f"/api/showroom/services/{code}", json={"date": "2999-01-01"}).status_code == 400
+    assert dev.post("/api/showroom/services", json={"name": "셋째", "url": SITE_URL, "date": "2026-02-30"}).status_code == 400
+    approve(people, code)
+    card = next(x for x in people.use(None).get("/api/showroom/services").json()["services"] if x["code"] == code)
+    assert (card["date"], card["date_set"]) == ("2025-11-30", True)
+    # 날짜만 바꿔서는 다시 검토하지 않는다
+    dev = people.use("dev@example.com")
+    assert dev.patch(f"/api/showroom/services/{code}", json={"date": "2025-10-01"}).json()["status"] == "published"
+
+
+def test_services_without_date_record_use_the_day_they_were_created(people: Accounts) -> None:
+    from datetime import UTC, datetime
+
+    dev = people.use("dev@example.com")
+    become_publisher(dev)
+    code = submit(dev)["code"]
+    approve(people, code)
+    with people.client.app.state.db.new_session() as s:  # 날짜를 받기 전에 등록한 서비스처럼
+        s.execute(ShowroomServiceDate.__table__.delete())
+        s.execute(ShowroomService.__table__.update().values(created_at=datetime(2026, 11, 28, 14, 40, tzinfo=UTC)))
+        s.commit()
+    card = people.use(None).get("/api/showroom/services").json()["services"][0]
+    assert (card["date"], card["date_set"]) == ("2026-11-28", False)
+
+
+def test_account_deletion_removes_service_date_rows(people: Accounts) -> None:
+    dev = people.use("dev@example.com")
+    become_publisher(dev)
+    submit(dev)
+    with dev.app.state.db.new_session() as s:
+        assert len(list(s.scalars(select(ShowroomServiceDate)))) == 1
+    assert dev.delete("/api/account").status_code == 204
+    with dev.app.state.db.new_session() as s:
+        assert list(s.scalars(select(ShowroomServiceDate))) == []

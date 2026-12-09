@@ -91,7 +91,7 @@ export function OfficialDeleteDialog({ target, where, onClose }: { target: Offic
     if (detail.data.references.length) {
       return fail(
         `다른 곳에서 이 작품을 가리키고 있어 지울 수 없습니다: ${detail.data.references.join(" · ")}. ` +
-          "Life Log(content/lifelog.yaml)·서비스 소개(content/profile.yaml)에서 그 연결을 먼저 빼 주세요.",
+          "myStory(content/lifelog.yaml)·서비스 소개(content/profile.yaml)에서 그 연결을 먼저 빼 주세요.",
       );
     }
     // 2. 공개 중이면 초안으로 → 3. 휴지통으로. 지우기에 실패하면 다시 공개해 처음 상태로 돌린다

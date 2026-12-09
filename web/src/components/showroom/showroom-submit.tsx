@@ -6,8 +6,9 @@ import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 
 import { loginHref, useSession } from "@/lib/auth";
 import { useIsClient } from "@/lib/bookmarks";
+import { todayLocal } from "@/lib/format";
 import { listingEditHref } from "@/lib/listing";
-import { type ListingDraft, newDraft, saveListing } from "@/lib/listing-draft";
+import { type ListingDraft, dateField, newDraft, saveListing } from "@/lib/listing-draft";
 import { type ShowroomMeta, type ShowroomService, looksLikeServiceUrl, serviceHref, showroomApi, showroomListingApi } from "@/lib/showroom";
 import { type StoreMe, loadRemote, setRemote, storeApi, useRemote } from "@/lib/store";
 
@@ -30,7 +31,7 @@ export function Field({ id, label, hint, children }: { id: string; label: string
 }
 
 function SubmitForm({ meta }: { meta: ShowroomMeta }) {
-  const [draft, setDraft] = useState<ListingDraft>(() => newDraft({ category: "productivity" in meta.categories ? "productivity" : Object.keys(meta.categories)[0] }));
+  const [draft, setDraft] = useState<ListingDraft>(() => newDraft({ category: "productivity" in meta.categories ? "productivity" : Object.keys(meta.categories)[0], date: todayLocal() }));
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<{ service: ShowroomService; failed: string[] } | null>(null);
@@ -41,7 +42,7 @@ function SubmitForm({ meta }: { meta: ShowroomMeta }) {
     if (!looksLikeServiceUrl(draft.url)) return setError("서비스 주소는 http:// 나 https:// 로 시작하는 도메인 또는 공인 IP 주소여야 합니다 (localhost·집 안·사내 주소는 안 됩니다).");
     setError(null);
     setBusy("등록하는 중");
-    const r = await showroomApi.create({ name: draft.name, url: draft.url, summary: draft.summary, description: draft.description, category: draft.category });
+    const r = await showroomApi.create({ name: draft.name, url: draft.url, summary: draft.summary, description: draft.description, category: draft.category, ...dateField(draft) });
     if (!r.ok) {
       setBusy(null);
       return setError(r.message);

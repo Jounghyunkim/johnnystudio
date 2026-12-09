@@ -353,7 +353,7 @@ function MemberDetailBody({ d }: { d: MemberDetail }) {
           <Rows
             rows={[
               ["표시 이름", p.display_name],
-              ["Store 이용약관", `${localDate(p.agreed_at)} 동의 (${p.terms_version} 판)`],
+              ["Store 이용약관", p.terms_version && p.agreed_at ? `${localDate(p.agreed_at)} 동의 (${p.terms_version} 판)` : "동의하지 않음 (표시 이름만 정했습니다)"],
               [
                 "이용 제한",
                 p.blocked_at ? (
@@ -367,7 +367,7 @@ function MemberDetailBody({ d }: { d: MemberDetail }) {
             ]}
           />
         ) : (
-          <p className="text-sm text-fg-muted">아직 앱·서비스를 올린 적이 없습니다 (표시 이름·Store 이용약관 동의 전).</p>
+          <p className="text-sm text-fg-muted">표시 이름을 정하지 않았습니다 (Store 이용약관 동의 전).</p>
         )}
       </Section>
 

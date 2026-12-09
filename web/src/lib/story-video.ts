@@ -141,13 +141,38 @@ export function formatDuration(seconds: number | null | undefined): string {
   return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${sec}` : `${m}:${sec}`;
 }
 
-/** 설명(Markdown)의 앞부분을 글자만으로 (카드의 두 줄). 제목 기호·강조·링크 주소·코드 표시를 뺀다 */
+/**
+ * 설명에서 본문이 아닌 구역의 제목. YouTube 영상을 넣을 때 lib/story-youtube.ts 가 이 이름으로 구역을 만든다 (목차·링크·영상 정보).
+ * 카드의 요약(plainExcerpt)은 이 구역을 건너뛴다
+ */
+export const VIDEO_SECTION = { chapters: "목차", links: "링크", facts: "영상 정보" } as const;
+const META_SECTIONS: readonly string[] = Object.values(VIDEO_SECTION);
+
+/** 본문이 아닌 구역(목차·링크·영상 정보)과 제목 줄을 뺀 설명. 구역은 같거나 높은 단계의 다음 제목 앞에서 끝난다 */
+function bodyOnly(markdown: string): string {
+  const out: string[] = [];
+  let skipDepth = 0;
+  for (const line of markdown.split("\n")) {
+    const h = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/.exec(line);
+    if (h) {
+      const depth = h[1]!.length;
+      if (skipDepth === 0 || depth <= skipDepth) skipDepth = META_SECTIONS.includes(h[2]!.trim()) ? depth : 0;
+      continue; // 제목 줄('소개' 등)은 요약에 넣지 않는다
+    }
+    if (skipDepth === 0) out.push(line);
+  }
+  return out.join("\n");
+}
+
+/**
+ * 설명(Markdown)의 앞부분을 글자만으로 (카드의 두 줄). 강조·링크 주소·코드 표시를 빼고, 제목 줄과 본문이 아닌 구역(목차·링크·영상 정보)은 건너뛴다
+ * (2026-12-05 사이트 검토: 요약이 "소개 …", "영상 정보 채널: … 게시일: …" 로 시작했다). 본문이 없으면 빈 글자다
+ */
 export function plainExcerpt(markdown: string, max = 140): string {
-  const text = markdown
-    .replace(/```[\s\S]*?```/g, " ")
+  const text = bodyOnly(markdown.replace(/```[\s\S]*?```/g, " "))
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/^\s{0,3}(?:#{1,6}\s+|>\s?|[-*+]\s+|\d+[.)]\s+)/gm, "")
+    .replace(/^\s{0,3}(?:>\s?|[-*+]\s+|\d+[.)]\s+)/gm, "")
     .replace(/[*_~`]+/g, "")
     .replace(/\s+/g, " ")
     .trim();
@@ -159,11 +184,8 @@ export function fileStem(name: string): string {
   return name.replace(/\.[^.]+$/, "").trim();
 }
 
-/** 이 브라우저의 오늘 (YYYY-MM-DD) */
-export function todayLocal(now = new Date()): string {
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`;
-}
+/** 이 브라우저의 오늘 (YYYY-MM-DD). 앱·서비스의 날짜 칸도 쓰게 lib/format.ts 로 옮겼다 (ADR-0034) */
+export { todayLocal } from "./format";
 
 /** 운영자가 보는 목록에서만: 공개 영상 수 / 전체 */
 export function countPublished(videos: readonly StoryVideo[]): number {

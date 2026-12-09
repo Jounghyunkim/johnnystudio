@@ -7,7 +7,7 @@
  * - YouTube 의 글은 Markdown 이 아니다. 기호(* _ # < [ 등)가 굵게·제목·HTML 로 읽히지 않게 막는다 (그리는 쪽은 SafeMarkdown).
  * - 이 파일은 글자만 다룬다 (fetch 없음). 요청은 lib/story-video.ts 의 storyApi.youtube
  */
-import { type YoutubeInfo, todayLocal } from "./story-video";
+import { VIDEO_SECTION, type YoutubeInfo, todayLocal } from "./story-video";
 
 export type YoutubeFill = { title: string; description: string; date: string | null };
 
@@ -226,7 +226,7 @@ export function youtubeMarkdown(info: Pick<YoutubeInfo, "description" | "publish
   const sections: string[] = [];
 
   if (parts.chapters.length > 0) {
-    sections.push(["## 목차", "", ...parts.chapters.map((c) => `- **${clock(c.at)}** ${escapeInline(c.label)}`)].join("\n"));
+    sections.push([`## ${VIDEO_SECTION.chapters}`, "", ...parts.chapters.map((c) => `- **${clock(c.at)}** ${escapeInline(c.label)}`)].join("\n"));
   }
   if (parts.links.length > 0) {
     const item = (l: (typeof parts.links)[number]) => (l.label ? `[${escapeText(l.label)}](<${l.url}>)` : `<${l.url}>`);
@@ -236,7 +236,7 @@ export function youtubeMarkdown(info: Pick<YoutubeInfo, "description" | "publish
       if (l.group && l.group !== parts.links[i - 1]?.group) rows.push(`- **${escapeText(l.group)}**`);
       rows.push(l.group ? `  - ${item(l)}` : `- ${item(l)}`);
     });
-    sections.push(["## 링크", "", ...rows].join("\n"));
+    sections.push([`## ${VIDEO_SECTION.links}`, "", ...rows].join("\n"));
   }
   const facts: string[] = [];
   const channelUrl = info.channel_url ? linkTarget(info.channel_url) : null;
@@ -246,7 +246,7 @@ export function youtubeMarkdown(info: Pick<YoutubeInfo, "description" | "publish
   if (info.duration && info.duration > 0) facts.push(`- **길이**: ${clock(info.duration)}`);
   const tags = uniqueTags([...parts.tags, ...info.tags]);
   if (tags.length > 0) facts.push(`- **태그**: ${tags.map(escapeText).join(" · ")}`);
-  if (facts.length > 0) sections.push(["## 영상 정보", "", ...facts].join("\n"));
+  if (facts.length > 0) sections.push([`## ${VIDEO_SECTION.facts}`, "", ...facts].join("\n"));
 
   const rest = sections.join("\n\n");
   let body = paragraphs(parts.body);

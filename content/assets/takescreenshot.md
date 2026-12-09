@@ -3,7 +3,7 @@ title: TakeScreenShot
 type: desktop-app
 summary: 단축키 한 번으로 화면을 캡처해 바로 붙여넣는 초경량 캡처 도구. 영역 · 창 자동 인식, 긴 페이지 스크롤 캡처, 간단한 편집기를 지원합니다.
 status: live
-date: 2026-11-16
+date: 2026-09-29
 tags: [유틸리티, 데스크톱]
 icon: /media/takescreenshot/icon.png
 requirements: Windows 10/11 (x64)

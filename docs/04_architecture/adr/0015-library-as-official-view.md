@@ -1,6 +1,6 @@
 # ADR-0015: Library 는 Store·Showroom 의 공식 앱·서비스를 모아 보는 곳이다
 
-- **상태**: 제안됨
+- **상태**: 채택됨 (2026-12-05 일괄 확정: 사용자 지시 "모든 단계에 대해서 권고 사항으로 구현")
 - **날짜**: 2026-11-27
 - **관련**: [ADR-0014](0014-official-apps-in-store-db.md) 결정 2 (Library 상세의 'Store에서 내려받기'·'Showroom 소개' → 이 ADR 이 대체), [ADR-0012](0012-member-store.md),
   [ADR-0005](0005-file-based-content.md) (작품은 파일), [ADR-0004](0004-nextjs-static-export.md) (정적 내보내기)

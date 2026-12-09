@@ -5,8 +5,10 @@
  * 저장할 때 새 그림을 먼저 올려 id 를 받고, 그 id 로 순서·설명·기능 연결을 보낸다 (saveListing).
  */
 import type { ApiResult } from "./auth";
+import { isDay } from "./format";
 import { type GalleryImage, type ListingPage, LISTING_LIMITS, emptyPage, splitLines } from "./listing";
 import type { ImportedListing } from "./listing-bundle";
+import { DEFAULT_INSTALL, type InstallMethod, type StorePlatform, hasInstallChoice, installMethodOf } from "./store-platforms";
 
 export type DraftImage = {
   key: string;
@@ -29,6 +31,10 @@ export type ListingDraft = {
   description: string;
   category: string;
   url: string;
+  /** 게시물의 날짜 "YYYY-MM-DD" (ADR-0034). 소개 자료가 아니라 기본 정보다: 앱·서비스를 만들거나 고칠 때 함께 보낸다. 비어 있으면 보내지 않는다 */
+  date: string;
+  /** Store 앱의 설치 방식 (ADR-0035). 날짜처럼 기본 정보다: 고를 수 있는 플랫폼(Android)의 앱을 만들거나 고칠 때 함께 보낸다 */
+  install: InstallMethod;
   version: string;
   notes: string;
   pricing: string;
@@ -59,7 +65,14 @@ export type ListingDraft = {
 let seq = 0;
 export const newKey = (prefix = "k") => `${prefix}${Date.now().toString(36)}${(seq++).toString(36)}`;
 
-export type DraftBase = { name?: string; summary?: string; description?: string; category?: string; url?: string; version?: string; notes?: string };
+export type DraftBase = { name?: string; summary?: string; description?: string; category?: string; url?: string; date?: string; install?: InstallMethod; version?: string; notes?: string };
+
+/** 만들거나 고칠 때 보낼 날짜 칸: 날짜 모양일 때만 넣는다 (비었으면 API 가 새 게시물은 올리는 날로, 고칠 때는 그대로 둔다) */
+export const dateField = (draft: Pick<ListingDraft, "date">): { date?: string } => (isDay(draft.date) ? { date: draft.date } : {});
+
+/** 만들거나 고칠 때 보낼 설치 방식 칸: 고를 수 있는 플랫폼(Android)일 때만 넣는다 (ADR-0035) */
+export const installField = (draft: Pick<ListingDraft, "install">, platform: StorePlatform): { install?: InstallMethod } =>
+  hasInstallChoice(platform) ? { install: installMethodOf(platform, draft.install) } : {};
 
 export function newDraft(base: DraftBase = {}, page: ListingPage = emptyPage(), imageSrc?: (id: string) => string): ListingDraft {
   const gallery: DraftImage[] = page.gallery.map((g) => ({ key: `img-${g.id}`, caption: g.caption, saved: g, preview: imageSrc?.(g.id) }));
@@ -69,6 +82,8 @@ export function newDraft(base: DraftBase = {}, page: ListingPage = emptyPage(), 
     description: base.description ?? "",
     category: base.category ?? "",
     url: base.url ?? "",
+    date: base.date ?? "",
+    install: base.install ?? DEFAULT_INSTALL,
     version: base.version ?? "",
     notes: base.notes ?? "",
     pricing: page.pricing,
@@ -338,5 +353,5 @@ export async function saveListing(
 /** 저장한 뒤의 편집 상태 (새 그림이 서버 그림이 된다) */
 export function afterSave(draft: ListingDraft, page: ListingPage, imageSrc: (id: string) => string): ListingDraft {
   const fresh = newDraft(draft, page, imageSrc);
-  return { ...fresh, name: draft.name, summary: draft.summary, description: draft.description, category: draft.category, url: draft.url, pending: draft.pending };
+  return { ...fresh, name: draft.name, summary: draft.summary, description: draft.description, category: draft.category, url: draft.url, date: draft.date, install: draft.install, pending: draft.pending };
 }

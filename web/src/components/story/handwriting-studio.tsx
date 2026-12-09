@@ -375,7 +375,7 @@ function Studio({ meta, fonts }: WritingData) {
         </div>
         <FontGuide />
         {fonts.length > 0 && (
-          <ul className="grid gap-5 lg:grid-cols-2">
+          <ul className="grid grid-cols-1 gap-5 lg:grid-cols-2">
             {fonts.map((f) => (
               <FontCard key={f.code} font={f} meta={meta} fonts={fonts} />
             ))}

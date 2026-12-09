@@ -1,6 +1,6 @@
 # ADR-0006: 외부 공개는 Cloudflare Tunnel 로 하고, nginx 사이트는 127.0.0.1:8081 에서만 듣는다
 
-- **상태**: 채택됨 (적용은 도메인 확정 후)
+- **상태**: 채택됨 (적용은 도메인 확정 후). 지금의 공개 경로는 [ADR-0029](0029-direct-public-route.md) 가 대체: 직접 공개를 유지하고 Tunnel 은 나중에 고를 수 있는 길
 - **날짜**: 2026-11-05
 - **대체**: [ADR-0002](0002-deploy-home-server-nginx.md) 의 결정 1(80 포트 server_name 공유)과 결정 3(certbot)
 - **관련**: [ideation.md](../../ideation.md) §5, [deploy/README.md](../../../deploy/README.md) §4

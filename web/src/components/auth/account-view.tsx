@@ -94,7 +94,7 @@ export function AccountView() {
         <dd className="text-fg">{localDate(user.last_login_at, true)}</dd>
       </dl>
       <p className="mt-5 text-sm text-fg-subtle">
-        로그인은 30일 동안 유지됩니다. 받는 정보는 이메일 주소와 비밀번호(되돌릴 수 없게 변환해 저장)이고, 표시 이름을 정하면 더해집니다.
+        로그인은 30일 동안 유지됩니다. 받는 정보는 이메일 주소, 표시 이름, 비밀번호(되돌릴 수 없게 변환해 저장)입니다.
         표시 이름은 Store·Showroom에서 &lsquo;올린 사람&rsquo;·&lsquo;소개한 사람&rsquo;으로 공개되고, 이메일 주소는 다른 사람에게 보이지 않습니다 (
         <Link href="/store/mine/" className="underline underline-offset-4 hover:text-fg">
           내 앱

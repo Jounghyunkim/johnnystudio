@@ -10,9 +10,10 @@ import { storeBookmarkId } from "@/lib/bookmarks";
 import { assetHref } from "@/lib/hrefs";
 import { formatBytes } from "@/lib/format";
 import { type StoreCard, type StoreEntry, appHref, platformOf } from "@/lib/store";
-import { platformInfo } from "@/lib/store-platforms";
+import { type StorePlatform, platformInfo } from "@/lib/store-platforms";
 import type { OfficialStoreApp } from "@/lib/types";
 
+import { PlatformBadge } from "../badges";
 import { MsStoreIcon } from "../ms-store-icon";
 import { StarButton } from "../star-button";
 import { type OfficialTarget, OfficialDeleteButton } from "./official-delete";
@@ -30,8 +31,18 @@ function CornerStar({ slug, title }: { slug: string; title: string }) {
   );
 }
 
-/** 카드 둘째 줄 (올린 사람 · 플랫폼 · 분류). 플랫폼은 '전체 앱'과 My Studio 에서만 (플랫폼 페이지에서는 겹친다) */
-const metaLine = (...parts: (string | false | undefined)[]) => parts.filter(Boolean).join(" · ");
+/**
+ * 카드 둘째 줄: 플랫폼 배지 + 올린 사람 · 분류. 플랫폼 배지는 '전체 앱'과 My Studio 에서만 (플랫폼 페이지에서는 겹친다).
+ * 배지는 줄어들지 않고, 글자가 좁으면 잘린다.
+ */
+function MetaLine({ platform, parts }: { platform: StorePlatform | false; parts: (string | undefined)[] }) {
+  return (
+    <div className="flex min-w-0 items-center gap-2 text-xs text-fg-subtle">
+      {platform && <PlatformBadge platform={platform} compact />}
+      <p className="truncate">{parts.filter(Boolean).join(" · ")}</p>
+    </div>
+  );
+}
 
 /** Store 로 옮기지 않은 Library 의 공식 앱. 누르면 Library 상세로 간다. onDelete 가 있으면(운영자, 개발 서버) 작품 지우기 버튼 */
 function OfficialCard({
@@ -59,7 +70,7 @@ function OfficialCard({
           </Link>
           <Pill tone="ok">공식</Pill>
         </h3>
-        <p className="truncate text-xs text-fg-subtle">{metaLine("JohnnyStudio", showPlatform && platformInfo(app.platform).short, categoryLabel)}</p>
+        <MetaLine platform={showPlatform && platformInfo(app.platform).slug} parts={["JohnnyStudio", categoryLabel]} />
         {app.summary && <p className="line-clamp-2 text-sm leading-relaxed text-fg-muted">{app.summary}</p>}
         <div className="mt-auto flex items-center justify-between gap-2 pt-1">
           <p className="min-w-0 truncate font-mono text-xs text-fg-subtle">
@@ -91,7 +102,7 @@ function OfficialCard({
   );
 }
 
-/** onDeleteOfficial: Store 목록에서 운영자에게만 넘긴다 (My Studio 에는 없다). showPlatform: 카드에 플랫폼 이름 */
+/** onDeleteOfficial: Store 목록에서 운영자에게만 넘긴다 (My Studio 에는 없다). showPlatform: 카드에 플랫폼 배지 */
 export function EntryCard({
   entry,
   librarySlugs,
@@ -125,7 +136,7 @@ export function MemberCard({ app, bookmark, showPlatform = true }: { app: StoreC
           </Link>
           {app.official && <Pill tone="ok">공식</Pill>}
         </h3>
-        <p className="truncate text-xs text-fg-subtle">{metaLine(app.publisher, showPlatform && platformInfo(platformOf(app)).short, app.category_label)}</p>
+        <MetaLine platform={showPlatform && platformOf(app)} parts={[app.publisher, app.category_label]} />
         {app.summary && <p className="line-clamp-2 text-sm leading-relaxed text-fg-muted">{app.summary}</p>}
         <p className="mt-auto pt-1 font-mono text-xs text-fg-subtle">
           v{app.version} · {formatBytes(app.size)}

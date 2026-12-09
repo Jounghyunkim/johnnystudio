@@ -15,7 +15,23 @@ export function LogoMark({ className = "h-7", alt = "" }: { className?: string; 
   return <img src="/brand/johnny-mark.png" width={140} height={96} alt={alt} decoding="async" className={cx("w-auto light:invert", className)} />;
 }
 
-/** 로봇 얼굴 + JOHNNY STUDIO 글자 (정사각형 320×320) */
+/**
+ * 로봇 얼굴 + JOHNNY STUDIO 글자 (정사각형 320×320). 홈에서만 쓴다.
+ * fetchPriority="low": React 가 이 그림의 미리 읽기 힌트(preload)를 페이지 데이터에 넣지 않게 한다.
+ * 힌트가 있으면 다른 페이지가 홈을 미리 받아 둘 때(헤더의 홈 링크) 쓰지 않는 그림을 미리 읽어서
+ * 콘솔에 "preloaded using link preload but not used" 경고가 남는다 (2026-12-05).
+ * 헤더의 LogoMark 는 모든 페이지에 있어서 힌트가 있어도 경고가 없다.
+ */
 export function LogoFull({ className = "size-28", alt = "JohnnyStudio" }: { className?: string; alt?: string }) {
-  return <img src="/brand/johnny-logo.png" width={320} height={320} alt={alt} decoding="async" className={cx("light:invert", className)} />;
+  return (
+    <img
+      src="/brand/johnny-logo.png"
+      width={320}
+      height={320}
+      alt={alt}
+      decoding="async"
+      fetchPriority="low"
+      className={cx("light:invert", className)}
+    />
+  );
 }

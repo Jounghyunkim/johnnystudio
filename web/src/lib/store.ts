@@ -11,14 +11,15 @@ import { useEffect, useSyncExternalStore } from "react";
 import { type ApiError, type ApiResult, toApiError } from "./auth";
 import type { GalleryImage, ListingPage } from "./listing";
 import type { ListingApi, PageInput } from "./listing-draft";
-import { DEFAULT_PLATFORM, type StorePlatform } from "./store-platforms";
+import { DEFAULT_PLATFORM, type InstallMethod, type StorePlatform, installMethodOf } from "./store-platforms";
 import type { OfficialStoreApp } from "./types";
 
 export type AppStatus = "pending" | "published" | "rejected" | "hidden";
 export type ReleaseStatus = "pending" | "published" | "rejected";
 export type ScanStatus = "queued" | "scanning" | "clean" | "infected" | "error" | "skipped";
 
-export type StoreLimits = { file_max_bytes: number; user_quota_bytes: number; daily_uploads: number };
+/** 합계·횟수가 null 이면 한도가 없다 (운영자의 /me. /meta 는 늘 회원의 한도다) */
+export type StoreLimits = { file_max_bytes: number; user_quota_bytes: number | null; daily_uploads: number | null };
 
 export type StoreMeta = {
   categories: Record<string, string>;
@@ -52,7 +53,11 @@ export type StoreCard = {
   arch: string;
   size: number;
   updated_at: string | null;
-  /** 처음 공개한 때 (Life Log, ADR-0022). 예전 응답에는 없다 */
+  /** 앱의 날짜 "YYYY-MM-DD" (ADR-0034): 올린 사람이 정한 날, 없으면 등록한 날. myStory 가 공식 앱를 이 날짜에 놓는다. 예전 응답에는 없다 */
+  date?: string;
+  /** 올린 사람이 정한 날짜인가 (false: 날짜를 받기 전에 올려서 등록한 날로 채운 값) */
+  date_set?: boolean;
+  /** 처음 공개한 때 (같은 날짜의 기록끼리 앞뒤를 가린다, ADR-0022). 예전 응답에는 없다 */
   published_at?: string | null;
 };
 
@@ -102,6 +107,11 @@ export type StoreApp = {
   category_label: string;
   publisher: string;
   has_icon: boolean;
+  /** 앱의 날짜 (ADR-0034, StoreCard 와 같다) */
+  date?: string;
+  date_set?: boolean;
+  /** 설치 방식 (ADR-0035). 예전 응답에는 없다 (기기에서 바로 설치). installOf 로 읽는다 */
+  install?: InstallMethod;
   published_at: string | null;
   updated_at: string | null;
   releases: StoreRelease[];
@@ -116,8 +126,13 @@ export type StoreApp = {
   viewer?: { owner: boolean; admin: boolean };
 };
 
+/** 표시 이름 길이 (API 의 _display_name 과 같다) */
+export const DISPLAY_NAME_MIN = 2;
+export const DISPLAY_NAME_MAX = 30;
+
 export type Publisher = {
   display_name: string;
+  /** 약관에 동의한 적이 없으면(표시 이름만 정한 회원) 빈 값이고 agreed_at 은 null 이다 (ADR-0033) */
   terms_version: string;
   terms_current: boolean;
   agreed_at: string | null;
@@ -183,7 +198,11 @@ export type AdminOverview = {
   blocked: { user_id: string; email: string; display_name: string; reason: string; blocked_at: string | null }[];
 };
 
-export type AppInput = { name: string; summary: string; description: string; category: string };
+/**
+ * date: 앱의 날짜 "YYYY-MM-DD" (ADR-0034). 보내지 않으면 새 앱은 올리는 날, 고칠 때는 그대로.
+ * install: 설치 방식 (ADR-0035). 보내지 않으면 새 앱은 기기에서 바로 설치, 고칠 때는 그대로
+ */
+export type AppInput = { name: string; summary: string; description: string; category: string; date?: string; install?: InstallMethod };
 
 // ── 표시 ──
 
@@ -200,6 +219,8 @@ export const ARCH_LABELS: Record<string, string> = {
 
 /** 앱의 플랫폼 (예전 응답은 Windows) */
 export const platformOf = (app: { platform?: StorePlatform }): StorePlatform => app.platform ?? DEFAULT_PLATFORM;
+/** 앱의 설치 방식 (ADR-0035): 그 플랫폼에서 쓸 수 있는 값만 (예전 응답·모르는 값은 기기에서 바로 설치) */
+export const installOf = (app: { platform?: StorePlatform; install?: string }): InstallMethod => installMethodOf(platformOf(app), app.install);
 
 export const APP_STATUS_LABELS: Record<AppStatus, string> = { pending: "검토 대기", published: "공개", rejected: "반려", hidden: "숨김" };
 export const RELEASE_STATUS_LABELS: Record<ReleaseStatus, string> = { pending: "검토 대기", published: "공개", rejected: "반려" };
@@ -348,7 +369,7 @@ export const storeApi = {
 
   me: () => call<StoreMe>("GET", "me"),
   setPublisher: (body: { display_name: string; agree_terms: boolean; age_14: boolean }) => call<{ publisher: Publisher }>("POST", "me/publisher", body),
-  /** 표시 이름만 바꾸기 (이미 정한 회원). 처음 정할 때는 setPublisher (약관 동의) */
+  /** 표시 이름만 정하거나 바꾸기 (약관 동의 없이: 가입할 때, 계정·설정 화면, ADR-0033). 앱·서비스를 올리려면 setPublisher 로 약관에 동의한다 */
   renamePublisher: (display_name: string) => call<{ publisher: Publisher }>("PATCH", "me/publisher", { display_name }),
   myApps: () => call<{ apps: StoreApp[] }>("GET", "me/apps"),
   upload: uploadFile,

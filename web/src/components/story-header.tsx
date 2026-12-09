@@ -1,6 +1,6 @@
 import type { ComponentProps } from "react";
 
-import { getProfile } from "@/lib/content";
+import { getEmptyStoryKinds, getProfile } from "@/lib/content";
 import { LIBRARY_CRUMB, libraryNav } from "@/lib/nav";
 
 import { StoryTabs } from "./story-tabs";
@@ -16,7 +16,7 @@ export function StoryHeader({
   current,
   ...header
 }: { current: string } & Omit<ComponentProps<typeof PageHeader>, "location" | "tabs">) {
-  const group = libraryNav(getProfile().blog);
+  const group = libraryNav(getProfile().blog, getEmptyStoryKinds());
   const here = group.items.find((i) => i.href === current);
   if (!here) throw new Error(`Library 메뉴에 없는 주소: ${current}`);
   return (

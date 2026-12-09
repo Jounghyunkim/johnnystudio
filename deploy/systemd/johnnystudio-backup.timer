@@ -1,0 +1,11 @@
+# 매일 새벽 4시 무렵 JohnnyStudio 백업을 돌린다 (deploy/README.md §3-12)
+[Unit]
+Description=JohnnyStudio daily backup
+
+[Timer]
+OnCalendar=*-*-* 04:10:00
+RandomizedDelaySec=10m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

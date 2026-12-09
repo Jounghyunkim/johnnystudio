@@ -1,6 +1,6 @@
 # ADR-0022: Life Log 에 Store·Showroom 공식 앱·서비스와 Story 영상을 브라우저에서 더하고, 같은 작품의 다른 유형은 브랜치로 잇는다
 
-- **상태**: 제안됨
+- **상태**: 채택됨 (2026-12-05 일괄 확정: 사용자 지시 "모든 단계에 대해서 권고 사항으로 구현")
 - **날짜**: 2026-12-01
 - **관련**: [ADR-0015](0015-library-as-official-view.md) 결과의 "Store 에만 올린 공식 앱은 홈·Life Log … 에는 나오지 않는다" (Life Log·홈의 기록 부분을 이 ADR 이 바꾼다),
   [ADR-0021](0021-story-videos-in-api.md) (Story 영상은 API·DB), [ADR-0014](0014-official-apps-in-store-db.md) (운영자 계정 = 공식), [ADR-0020](0020-store-platforms.md) (플랫폼),

@@ -1,7 +1,7 @@
 # 기능: Showroom (회원이 만든 웹 서비스 소개)
 
 > **상태**: 구현 완료 (개발 서버에서 동작, 운영 서버 설정 전). 결정: [ADR-0012](../../04_architecture/adr/0012-member-store.md) 결정 12·13 (제안됨)
-> **Last Updated**: 2026-12-05
+> **Last Updated**: 2026-12-07
 > **짝**: [Store](store.md) (내려받는 Windows 앱). 원칙·올리는 회원·약관·검토 화면을 함께 쓴다
 
 ## 왜 (문제와 목적)
@@ -17,9 +17,11 @@
     - 주소: http·https 의 도메인이나 공인 IP 주소 (2026-11-28 사용자 요청, [ADR-0019](../../04_architecture/adr/0019-showroom-http-and-public-ip.md). 그 전에는 https 도메인만).
       localhost·집 안·사내 IP·아이디 포함 주소는 받지 않는다. http 서비스의 상세에는 "암호화하지 않는 주소(http)입니다" 알림을 단다. 소개 자료의 웹 사이트·지원 페이지·개인정보처리방침·관련 링크도 같은 규칙이다
   - 목록(검색·분류 9개·정렬), 상세(서비스 열기, 화면 그림, 설명, 공유 주소, 신고), 내 서비스(고치기·그림·지우기), 운영자 검토(Store 검토 화면 안)
+  - **서비스의 날짜** (2026-12-07 사용자 요청, [ADR-0034](../../04_architecture/adr/0034-post-dates.md)): 서비스를 만든 날. 등록 양식의 '기본 정보'에 날짜 칸이 있고 **처음 값은 등록하는 날**이다. 소개 꾸미기 화면·'서비스 정보 고치기' 대화상자에서 고친다 (`POST`·`PATCH /services` 의 `date`).
+    날짜만 바꿔서는 다시 검토하지 않는다. 서비스 화면 머리의 '소개한 사람' 옆에 보이고, myStory 가 공식 서비스를 이 날짜에 놓는다 (Store 와 같은 규칙)
   - 운영자는 남의 서비스도 고치고(이름·주소·글·아이콘·소개 자료) 지운다 (2026-11-26, Store 와 같다)
   - Library 의 공개된 웹 서비스를 '공식'으로 함께 보여 준다. 2026-11-26 부터 Arkurator 는 DB 의 서비스(운영자 계정이 소개한 것, `official`)로 관리한다 ([ADR-0014](../../04_architecture/adr/0014-official-apps-in-store-db.md), 작품 파일에 `showroomService`). 코드가 없는 웹 서비스만 작품 파일에서 합친다
-  - Library 의 웹 서비스를 누르면 이 Showroom 서비스 화면이 설명 페이지다 (2026-11-27, [ADR-0015](../../04_architecture/adr/0015-library-as-official-view.md)). Library 목록은 `GET /api/showroom/services?official=true` 로 맞춘다. Life Log 도 같은 목록에서 작품 파일 없는 서비스를 처음 공개한 날(카드의 `published_at`)에 더한다 (2026-12-01, ADR-0022).
+  - Library 의 웹 서비스를 누르면 이 Showroom 서비스 화면이 설명 페이지다 (2026-11-27, [ADR-0015](../../04_architecture/adr/0015-library-as-official-view.md)). Library 목록은 `GET /api/showroom/services?official=true` 로 맞춘다. Life Log 도 같은 목록에서 작품 파일 없는 서비스를 그 서비스의 날짜(카드의 `date`, 2026-12-07 부터. 그 전에는 처음 공개한 날 `published_at`)에 더한다 (2026-12-01, ADR-0022 · ADR-0034).
     Library 작품과 이어진 서비스에만 상세 머리글에 즐겨찾기가 있다 (slug)
   - 공식 서비스 지우기: Store 와 같다 (작품 자체를 지운다, 개발 서버·운영자, [store.md](store.md) 의 '공식 항목 지우기'). Arkurator 는 Life Log·서비스 소개가 가리키고 있어 그 연결을 빼기 전에는 지워지지 않는다
 - **포함하지 않음**
@@ -40,7 +42,7 @@
 | `/showroom/mine/` | 내 서비스: 상태·사유, 열기, 고치기(`<dialog>`), 아이콘·화면 그림 넣기/바꾸기, 지우기 | 회원 |
 | `/store/manage/` | 검토 화면 아래 "Showroom" 절: 검토 대기(주소 열어 보기·승인·반려), 신고(숨기기·조치함·기각), 최근 공개(숨기기), 숨긴 서비스(검토 대기로 되돌리기). 검토 대기·최근 공개·숨긴 서비스마다 **편집**(소개 꾸미기 화면)·**지우기** | 운영자 |
 
-메뉴: Life Log · Library · Work with me · About **|** Store ▾ · Showroom (1024px 보다 좁으면 메뉴 버튼 안, 2026-12-05 ADR-0027). 홈 히어로에도 Store·Showroom 버튼.
+메뉴: Library · History · Work with me · About **|** Store ▾ · Showroom (1024px 보다 좁으면 메뉴 버튼 안, 2026-12-05 ADR-0027·0028). 홈 히어로에도 Store·Showroom 버튼.
 
 ### 상태
 
@@ -56,10 +58,10 @@
 
 ## 구조
 
-- API `api/app/showroom/`: `models.py`(`showroom_services`·`showroom_reports`), `service.py`(주소 검사 `clean_url`, 응답 모양, 탈퇴 정리), `router.py`(`/api/showroom/`)
+- API `api/app/showroom/`: `models.py`(`showroom_services`·`showroom_service_dates`(서비스의 날짜, ADR-0034)·`showroom_reports`), `service.py`(주소 검사 `clean_url`, 응답 모양, 탈퇴 정리), `router.py`(`/api/showroom/`)
   - 올리는 회원·운영자·글 정리·신고 형식은 Store 것을 함께 쓴다 (`app/store/router.py` 의 도우미, `store_publishers`)
   - 그림: `app/store/analyze.py` 의 `run_icon_isolated`·`run_screenshot_isolated` (자식 프로세스) → `<store_dir>/showroom/{icons,shots}`
-  - 한도: 24시간에 새 소개 10개, 회원당 50개, 아이콘 1MB, 화면 그림 5MB
+  - 한도: 24시간에 새 소개 10개, 회원당 50개, 아이콘 1MB, 화면 그림 5MB. 운영자에게는 24시간 개수·회원당 개수 한도가 없다 (2026-12-06, Store 와 같은 규칙)
 - 웹: `src/lib/showroom.ts`, `src/components/showroom/`, `src/app/showroom/{,service,new,mine}/page.tsx`, 공식 목록 `content.ts` 의 `getOfficialShowroomServices()`
 - nginx: `/api/showroom/uploads` 만 본문 6m (그 밖의 `/api/` 는 16k)
 

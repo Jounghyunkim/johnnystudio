@@ -6,7 +6,7 @@ import { type DragEvent, type FormEvent, type ReactNode, useEffect, useId, useSt
 
 import { loginHref, useSession } from "@/lib/auth";
 import { useIsClient } from "@/lib/bookmarks";
-import { formatBytes } from "@/lib/format";
+import { formatBytes, todayLocal } from "@/lib/format";
 import {
   ARCH_LABELS,
   type Analysis,
@@ -23,7 +23,7 @@ import {
   useRemote,
 } from "@/lib/store";
 import { LISTING_LIMITS, emptyPage, listingEditHref } from "@/lib/listing";
-import { type ListingDraft, newDraft, saveListing } from "@/lib/listing-draft";
+import { type ListingDraft, dateField, installField, newDraft, saveListing } from "@/lib/listing-draft";
 import {
   ARCH_HINTS,
   DEFAULT_PLATFORM,
@@ -38,7 +38,7 @@ import {
 import { useLocationSearch } from "@/lib/use-location-search";
 
 import { ListingEditor, importListing } from "../listing/listing-editor";
-import { ListingKit } from "../listing/listing-kit";
+import { ListingKit, ListingKitPreview } from "../listing/listing-kit";
 import { ButtonLink, buttonClass, cx } from "../ui";
 import { AppIcon, ErrorBox, Loading, inputClass, panelClass } from "./store-ui";
 
@@ -98,9 +98,10 @@ export function PublisherForm({ me }: { me: StoreMe }) {
   return (
     <form onSubmit={submit} className={cx(panelClass, "space-y-5")}>
       <div>
-        <h2 className="text-lg font-semibold text-fg">{me.publisher ? "바뀐 이용약관 확인" : "올리기 전에"}</h2>
+        {/* terms_version 이 빈 값이면 표시 이름만 정한 회원이다 (가입할 때, ADR-0033): 약관에 동의한 적이 없다 */}
+        <h2 className="text-lg font-semibold text-fg">{me.publisher?.terms_version ? "바뀐 이용약관 확인" : "올리기 전에"}</h2>
         <p className="mt-2 text-sm leading-relaxed text-fg-muted">
-          {me.publisher
+          {me.publisher?.terms_version
             ? "Store·Showroom 이용약관이 바뀌었습니다. 확인하고 다시 동의해 주세요."
             : "앱·서비스 화면에 보일 표시 이름을 정하고 Store·Showroom 이용약관에 동의해 주세요. 이메일 주소는 다른 사람에게 보이지 않습니다."}
         </p>
@@ -190,7 +191,8 @@ function NewAppForm({
 }) {
   const [draft, setDraft] = useState<ListingDraft>(() =>
     newDraft(
-      { name: a.suggested.name, summary: a.suggested.summary, version: a.suggested.version, category: "utility" in meta.categories ? "utility" : Object.keys(meta.categories)[0] },
+      // 날짜의 처음 값은 올리는 오늘이다 (ADR-0034). 예전에 만든 앱이면 '기본 정보'의 날짜 칸에서 바꾼다
+      { name: a.suggested.name, summary: a.suggested.summary, version: a.suggested.version, category: "utility" in meta.categories ? "utility" : Object.keys(meta.categories)[0], date: todayLocal() },
       { ...emptyPage(), developer: a.company_name.slice(0, LISTING_LIMITS.developer), copyright: a.legal_copyright.slice(0, LISTING_LIMITS.copyright) },
     ),
   );
@@ -214,6 +216,8 @@ function NewAppForm({
       version: draft.version,
       notes: draft.notes,
       arch,
+      ...dateField(draft),
+      ...installField(draft, platform),
     });
     if (!r.ok) {
       setBusy(null);
@@ -345,8 +349,10 @@ function Uploader({ me, meta, target, platform, onPlatform }: { me: StoreMe; met
     const r = await storeApi.addRelease(target.code, release);
     setSaving(false);
     if (!r.ok) return setError(r.message);
-    setRemote(`app:${r.data.code}`, r.data);
-    setPhase({ step: "done", app: r.data, failed: [] });
+    // 이 화면은 캐시의 viewer.owner 로 '내 앱인가'를 본다 (StoreUpload). viewer 없이 바꾸면 '접수했습니다' 대신 오류 상자가 보인다
+    const app = { ...r.data, viewer: r.data.viewer ?? target.viewer };
+    setRemote(`app:${app.code}`, app);
+    setPhase({ step: "done", app, failed: [] });
   }
 
   async function cancel(analysis: Analysis) {
@@ -363,7 +369,7 @@ function Uploader({ me, meta, target, platform, onPlatform }: { me: StoreMe; met
           접수했습니다
         </p>
         <p className="mt-2 text-sm leading-relaxed text-fg-muted">
-          바이러스 검사를 거쳐 운영자가 검토한 뒤 공개합니다. 결과는 <Link href="/store/mine/" className="underline underline-offset-4">내 앱</Link>에서 볼 수 있습니다.
+          운영자가 검토한 뒤 공개합니다. 검토와 바이러스 검사 결과는 <Link href="/store/mine/" className="underline underline-offset-4">내 앱</Link>에서 볼 수 있습니다.
         </p>
         {phase.failed.length > 0 && (
           <ul role="alert" className="mt-3 space-y-1 text-sm text-danger">
@@ -496,8 +502,13 @@ function Uploader({ me, meta, target, platform, onPlatform }: { me: StoreMe; met
         </p>
       )}
       <p className="text-xs text-fg-subtle">
-        올려 둔 파일 {formatBytes(usage.bytes_used)} / {formatBytes(limits.user_quota_bytes)} · 24시간 동안 {usage.uploads_24h} / {limits.daily_uploads}번
+        올려 둔 파일 {formatBytes(usage.bytes_used)}
+        {limits.user_quota_bytes !== null && ` / ${formatBytes(limits.user_quota_bytes)}`} · 24시간 동안 {usage.uploads_24h}
+        {limits.daily_uploads !== null && ` / ${limits.daily_uploads}`}번
+        {(limits.user_quota_bytes === null || limits.daily_uploads === null) && " · 운영자는 합계·횟수 한도가 없습니다"}
       </p>
+      {/* 새 앱: 파일을 올리기 전에도 AI 프롬프트·양식을 볼 수 있다. 고른 플랫폼에 맞춘 것이다 (새 버전에는 소개 자료 칸이 없다) */}
+      {!target && !uploading && <ListingKitPreview kind="store" platform={platform} categories={meta.categories} msCategories={meta.listing.ms_categories} />}
     </div>
   );
 }

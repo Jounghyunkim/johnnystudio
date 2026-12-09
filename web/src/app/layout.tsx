@@ -9,15 +9,24 @@ import type { ReactNode } from "react";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { getProfile } from "@/lib/content";
+import { OG_IMAGE, SITE_INDEXABLE, SITE_URL } from "@/lib/site-url";
 import { THEME_SCRIPT } from "@/lib/theme-script";
 
 const profile = getProfile();
 
 export const metadata: Metadata = {
+  // 공유 미리보기·canonical 의 주소를 공개 주소로 만든다 (lib/site-url.ts)
+  metadataBase: new URL(SITE_URL),
   title: { default: profile.name, template: `%s · ${profile.name}` },
   description: profile.intro,
-  // TODO(launch): 출시할 때 색인을 허용한다 (deploy/README.md 출시 체크리스트)
-  robots: { index: false, follow: false },
+  // 페이지마다 자기 주소가 canonical 이 된다 ("./" 는 그 페이지의 경로로 풀린다)
+  alternates: { canonical: "./" },
+  // 공유 미리보기 (메신저·SNS 에 링크를 붙였을 때의 제목·설명·그림). 제목·설명은 Next 가 페이지의 title·description 으로 채운다.
+  // 페이지가 openGraph 를 따로 정하면 이 값이 통째로 바뀌므로(얕게 합친다) 그 페이지는 siteName·images 를 다시 적는다
+  openGraph: { type: "website", siteName: profile.name, locale: "ko_KR", url: "./", images: [OG_IMAGE] },
+  twitter: { card: "summary_large_image", images: [OG_IMAGE.url] },
+  // TODO(launch): 출시할 때 lib/site-url.ts 의 SITE_INDEXABLE 을 true 로 (deploy/README.md 출시 체크리스트)
+  robots: SITE_INDEXABLE ? { index: true, follow: true } : { index: false, follow: false },
 };
 
 export const viewport: Viewport = {

@@ -69,7 +69,7 @@ const GRID_COLUMNS = {
 
 export function AssetGrid({ assets, columns = 3 }: { assets: readonly AssetSummary[]; columns?: keyof typeof GRID_COLUMNS }) {
   return (
-    <ul className={cx("grid gap-5", GRID_COLUMNS[columns])}>
+    <ul className={cx("grid grid-cols-1 gap-5", GRID_COLUMNS[columns])}>
       {assets.map((a) => (
         <li key={a.slug}>
           <AssetCard asset={a} />

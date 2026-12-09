@@ -78,6 +78,11 @@ describe("mergeOfficial: Library 를 Store·Showroom 의 공식 목록에 맞춘
     expect(p).toBe(plain);
   });
 
+  it("이어진 작품의 날짜: Store·Showroom 화면에서 정했으면(date_set) 그 날짜, 아니면 작품 파일의 날짜 (ADR-0034)", () => {
+    const [a, s] = mergeOfficial([linkedApp, linkedSvc], [app({ date: "2024-03-09", date_set: true })], [service({ date: "2026-11-26", date_set: false })]);
+    expect([a?.date, s?.date]).toEqual(["2024-03-09", "2026-01-01"]);
+  });
+
   it("Store·Showroom 에서 내리거나 숨긴 작품은 빠진다 (받은 쪽만)", () => {
     expect(mergeOfficial([linkedApp, linkedSvc, plain], [], null).map((x) => x.slug)).toEqual(["web", "video"]);
     expect(mergeOfficial([linkedApp, linkedSvc, plain], null, []).map((x) => x.slug)).toEqual(["tool", "video"]);

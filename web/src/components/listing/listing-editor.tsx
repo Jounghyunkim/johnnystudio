@@ -7,11 +7,12 @@
 import { ArrowDown, ArrowUp, Eye, ImagePlus, Plus, Star, Trash2, TriangleAlert, X } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 
+import { POST_DATE_MIN, todayLocal } from "@/lib/format";
 import { type ListingKind, type ListingPage, GALLERY_ACCEPT, LISTING_LIMITS as L, charCount, emptyPage, isMsStoreUrl, splitLines } from "@/lib/listing";
 import type { ImportedListing } from "@/lib/listing-bundle";
 import { type DraftImage, type ListingDraft, addImages, applyImport, moveItem, newKey, removeImage } from "@/lib/listing-draft";
 import { ICON_ACCEPT } from "@/lib/store";
-import { DEFAULT_PLATFORM, platformInfo, type StorePlatform } from "@/lib/store-platforms";
+import { DEFAULT_PLATFORM, INSTALL_FIELD_HINT, INSTALL_LABELS, PLATFORM_INSTALLS, hasInstallChoice, installMethodOf, platformInfo, type StorePlatform } from "@/lib/store-platforms";
 
 import { buttonClass, cx } from "../ui";
 import { inputClass, panelClass } from "../store/store-ui";
@@ -210,6 +211,30 @@ export function ListingEditor({
               <input id={ids("pricing")} maxLength={L.pricing} value={draft.pricing} onChange={(e) => set({ pricing: e.target.value })} className={cx(inputClass, "h-12")} />
             </Labeled>
           </div>
+          <Labeled
+            id={ids("date")}
+            label="날짜"
+            hint={`${kind === "store" ? "앱을" : "서비스를"} 만든 날입니다. 처음 값은 등록하는 날이고, 예전에 만든 것이면 그날로 바꿉니다. JohnnyStudio의 공식 ${kind === "store" ? "앱은" : "서비스는"} myStory에 이 날짜로 놓입니다.`}
+          >
+            <input id={ids("date")} type="date" min={POST_DATE_MIN} max={todayLocal()} value={draft.date} onChange={(e) => set({ date: e.target.value })} className={cx(inputClass, "h-12 sm:max-w-56")} />
+          </Labeled>
+          {/* 설치 방식 (ADR-0035): 고를 수 있는 플랫폼(Android)의 앱에만 */}
+          {kind === "store" && hasInstallChoice(platform) && (
+            <Labeled id={ids("install")} label="설치 방식" hint={INSTALL_FIELD_HINT}>
+              <select
+                id={ids("install")}
+                value={installMethodOf(platform, draft.install)}
+                onChange={(e) => set({ install: installMethodOf(platform, e.target.value) })}
+                className={cx(inputClass, "h-12 sm:max-w-72")}
+              >
+                {PLATFORM_INSTALLS[platform].map((m) => (
+                  <option key={m} value={m}>
+                    {INSTALL_LABELS[m]}
+                  </option>
+                ))}
+              </select>
+            </Labeled>
+          )}
           <Labeled
             id={ids("keywords")}
             label="연관 검색어 (선택)"

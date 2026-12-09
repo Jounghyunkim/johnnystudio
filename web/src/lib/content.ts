@@ -26,7 +26,8 @@ import {
 } from "./schema";
 import { assetHref } from "./hrefs";
 import { assetNodeId, familyKey, logNodeId } from "./timeline-graph";
-import type { AssetSummary, LibrarySlugs, OfficialShowroomService, OfficialStoreApp, TimelineItem } from "./types";
+import { STORY_KINDS_FROM_ASSETS } from "./story";
+import type { AssetSummary, LibrarySlugs, OfficialShowroomService, OfficialSnapshot, OfficialStoreApp, TimelineItem } from "./types";
 
 export const CONTENT_DIR = process.env.CONTENT_DIR ?? path.join(process.cwd(), "..", "content");
 export const PUBLIC_DIR = path.join(process.cwd(), "public");
@@ -159,6 +160,37 @@ export function getAssets(): Asset[] {
 
 export function getAsset(slug: string): Asset | undefined {
   return getAssets().find((a) => a.slug === slug);
+}
+
+/** 빌드할 때의 공개 목록 스냅샷 파일 (web/scripts/snapshot-official.mjs 가 만든다, ADR-0031) */
+export const SNAPSHOT_FILE = process.env.JOHNNYSTUDIO_SNAPSHOT_FILE ?? path.join(process.cwd(), ".snapshot", "official.json");
+
+/**
+ * 빌드할 때 API 에서 읽어 둔 공개 목록 (공식 앱·서비스, 공개 영상, 공개 글 수, myStory 의 부모 노드). 없으면 null:
+ * API 없이 빌드했거나(CI), 개발 서버다. 그때는 작품 파일만으로 그리고 브라우저가 받은 목록으로 맞춘다 (예전과 같다).
+ * 모양이 다르면 빌드를 멈춘다 (반쯤 맞는 목록으로 화면을 만들지 않는다)
+ */
+export function getOfficialSnapshot(file: string = SNAPSHOT_FILE): OfficialSnapshot | null {
+  if (!fs.existsSync(file)) return null;
+  const data = JSON.parse(fs.readFileSync(file, "utf8")) as Partial<OfficialSnapshot>;
+  const lists = [data.apps, data.services, data.videos, data.links];
+  if (!lists.every(Array.isArray) || typeof data.postCount !== "number") throw new Error(`공개 목록 스냅샷의 모양이 다르다: ${file}`);
+  return data as OfficialSnapshot;
+}
+
+/**
+ * 아직 내용이 없는 Story 유형 (탭·바닥글에서 숨긴다, lib/nav.ts 의 empty).
+ * 사진·하드웨어는 작품 파일 수로, 영상·글은 스냅샷이 있을 때만 그 수로 안다 (없으면 모르는 것이라 숨기지 않는다)
+ */
+export function getEmptyStoryKinds(): string[] {
+  const assets = getAssets();
+  const empty: string[] = STORY_KINDS_FROM_ASSETS.filter((k) => !assets.some((a) => a.type === k.type)).map((k) => k.slug);
+  const snap = getOfficialSnapshot();
+  if (snap) {
+    if (snap.videos.length === 0) empty.push("video");
+    if (snap.postCount === 0) empty.push("article");
+  }
+  return empty;
 }
 
 /**

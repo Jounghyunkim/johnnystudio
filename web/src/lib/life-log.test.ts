@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { applyParents, mergeTimeline, officialTimelineItems, parentChoices, seoulDay, videoTimelineItems } from "./life-log";
+import { applyParents, applyPostDates, mergeTimeline, officialTimelineItems, parentChoices, seoulDay, videoTimelineItems } from "./life-log";
 import type { ServiceCard } from "./showroom";
 import type { StoreCard } from "./store";
 import type { StoryVideo } from "./story-video";
@@ -123,6 +123,53 @@ describe("officialTimelineItems: 작품 파일 없이 Store·Showroom 에만 올
 
   it("소개가 비어 있으면 설명 줄을 두지 않는다", () => {
     expect(officialTimelineItems([app({ summary: "" })], null, none)[0]?.description).toBeUndefined();
+  });
+
+  it("앱·서비스의 날짜가 있으면 공개한 날이 아니라 그 날짜에 놓는다 (ADR-0034). 같은 날의 앞뒤는 공개한 시각으로 가린다", () => {
+    const [old] = officialTimelineItems([app({ date: "2024-03-09", date_set: true })], null, none);
+    expect([old?.date, old?.at]).toEqual(["2024-03-09", "2026-11-10T03:00:00+00:00"]);
+    // 날짜를 받기 전에 올린 것: API 가 등록한 날로 채워 준다 (date_set: false). 그 값도 그대로 쓴다
+    expect(officialTimelineItems(null, [service({ date: "2026-11-19", date_set: false })], none)[0]?.date).toBe("2026-11-19");
+    // 날짜 모양이 아니면 예전처럼 공개한 날
+    expect(officialTimelineItems([app({ date: "" })], null, none)[0]?.date).toBe("2026-11-10");
+  });
+});
+
+describe("applyPostDates: 작품 파일과 이어진 앱·서비스에 Store·Showroom 화면에서 정한 날짜 (ADR-0034)", () => {
+  const linked: LibrarySlugs = { store: { Ab12Cd34: "tool" }, showroom: { Xy98Zw76: "web" } };
+  const built = [
+    item({ date: "2026-10-18", title: "도구", id: "asset:tool" }),
+    item({ date: "2025-12-19", title: "웹 개발 시작", kind: "start", id: "log:2025-12-19:0000abcd" }),
+    item({ date: "2025-12-19", title: "웹", id: "asset:web" }),
+  ];
+
+  it("정한 날짜(date_set)가 있으면 그 작품 줄의 날짜를 바꾼다. 마일스톤은 그대로다", () => {
+    const out = applyPostDates(built, [app({ date: "2024-03-09", date_set: true })], [service({ date: "2025-11-30", date_set: true })], linked);
+    expect(out.map((i) => [i.id, i.date])).toEqual([
+      ["asset:tool", "2024-03-09"],
+      ["log:2025-12-19:0000abcd", "2025-12-19"],
+      ["asset:web", "2025-11-30"],
+    ]);
+  });
+
+  it("정하지 않은 것(등록한 날로 채운 값)은 작품 파일의 날짜 그대로다", () => {
+    expect(applyPostDates(built, [app({ date: "2026-11-16", date_set: false })], [service({ date: "2026-11-26" })], linked)).toBe(built);
+  });
+
+  it("목록을 받지 못했거나, 이어지지 않았거나, 회원 앱이거나, 날짜가 같으면 받은 목록 그대로", () => {
+    expect(applyPostDates(built, null, null, linked)).toBe(built);
+    expect(applyPostDates(built, [app({ date: "2024-03-09", date_set: true })], null, none)).toBe(built);
+    expect(applyPostDates(built, [app({ date: "2024-03-09", date_set: true, official: false })], null, linked)).toBe(built);
+    expect(applyPostDates(built, [app({ date: "2026-10-18", date_set: true })], null, linked)).toBe(built);
+  });
+
+  it("mergeTimeline 이 바뀐 날짜로 다시 최신순으로 늘어놓는다", () => {
+    const merged = mergeTimeline(built, lists({ apps: [app({ date: "2024-03-09", date_set: true })] }), linked);
+    expect(merged.map((i) => [i.date, i.title])).toEqual([
+      ["2025-12-19", "웹 개발 시작"],
+      ["2025-12-19", "웹"],
+      ["2024-03-09", "도구"],
+    ]);
   });
 });
 

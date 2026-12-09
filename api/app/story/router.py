@@ -42,7 +42,7 @@ from ..db import AuthSession, User, utcnow
 from ..listing import IMAGE_MAX_BYTES, IMAGE_UPLOAD_MAX_BYTES
 from ..store import service as store
 from ..store.analyze import run_screenshot_isolated
-from ..store.files import UPLOAD_ID, new_storage_key, new_upload_id, remove, safe_file_name, write_chunk
+from ..store.files import UPLOAD_ID, let_nginx_read, new_storage_key, new_upload_id, remove, safe_file_name, write_chunk
 from ..store.models import new_code
 from ..store.router import CHUNK_BYTES, IMAGE_CACHE, OptionalSessionDep, SessionDep, _admin, _user, read_limited
 from . import service, youtube
@@ -226,6 +226,7 @@ def video_file(code: str, db: DbDep, settings: SettingsDep, session: OptionalSes
     media_type = service.MEDIA_TYPES[v.file_format]
     if settings.story_accel_prefix:
         # nginx 가 파일을 보내고 구간 요청(Range)도 처리한다. Content-Type 은 이 응답의 것을 그대로 쓴다
+        let_nginx_read(path)
         headers["X-Accel-Redirect"] = f"{settings.story_accel_prefix}{path.name}"
         return Response(status_code=200, media_type=media_type, headers=headers)
     return FileResponse(path, media_type=media_type, headers=headers)
@@ -359,6 +360,7 @@ def _attach_file(db: Session, settings: Settings, v: StoryVideo, upload_id: str,
     old = d.video_file(v.storage_key, v.file_format) if v.storage_key and v.file_format else None
     key = new_storage_key()
     part.replace(d.video_file(key, u.file_format))
+    let_nginx_read(d.video_file(key, u.file_format))
     if old is not None:
         remove(old)
     v.storage_key, v.file_format, v.file_name, v.size, v.duration = key, u.file_format, u.file_name, u.size, u.duration

@@ -113,7 +113,8 @@ export type MemberDetail = {
   member: MemberSummary;
   password_changed_at: string | null;
   login_failures_24h: number;
-  publisher: { display_name: string; terms_version: string; agreed_at: string; blocked_at: string | null; blocked_reason: string } | null;
+  /** terms_version 이 빈 값이면 표시 이름만 정하고 약관에는 동의하지 않은 회원이다 (agreed_at 은 null, ADR-0033) */
+  publisher: { display_name: string; terms_version: string; agreed_at: string | null; blocked_at: string | null; blocked_reason: string } | null;
   sessions: { method: string; created_at: string; last_seen_at: string; expires_at: string }[];
   apps: { code: string; name: string; status: string; downloads: number; created_at: string; published_at: string | null }[];
   services: { code: string; name: string; url: string; status: string; created_at: string; published_at: string | null }[];

@@ -214,6 +214,13 @@ export const Profile = z.strictObject({
     email: z.email().optional(),
     note: z.string().optional(),
   }),
+  /** 운영자 소개 (About 의 '만드는 사람'). 없으면 "소개 글을 준비하고 있습니다"와 연락처만 보인다 */
+  owner: z
+    .strictObject({
+      name: z.string().min(1),
+      intro: z.string().min(1),
+    })
+    .optional(),
   links: z.array(Link).default([]),
   /** 바깥 블로그 주소. Library 페이지 머리글의 Blog 탭과 바닥글에 새 탭으로 열린다 (ADR-0018 · ADR-0027). 없으면 메뉴에서 뺀다 */
   blog: HttpUrl.optional(),

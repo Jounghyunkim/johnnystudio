@@ -11,10 +11,11 @@ import { type FormEvent, useEffect, useState } from "react";
 
 import { loginHref, useSession } from "@/lib/auth";
 import { useIsClient } from "@/lib/bookmarks";
+import { isDay } from "@/lib/format";
 import { type ListingKind, galleryImageSrc, pageOf } from "@/lib/listing";
-import { type ListingDraft, afterSave, newDraft, saveListing } from "@/lib/listing-draft";
+import { type ListingDraft, afterSave, dateField, installField, newDraft, saveListing } from "@/lib/listing-draft";
 import { type ShowroomMeta, type ShowroomService, serviceHref, serviceIconSrc, showroomApi, showroomListingApi } from "@/lib/showroom";
-import { type StoreApp, type StoreMeta, appHref, iconSrc, loadRemote, parseAppCode, platformOf, setRemote, storeApi, storeListingApi, useRemote } from "@/lib/store";
+import { type StoreApp, type StoreMeta, appHref, iconSrc, installOf, loadRemote, parseAppCode, platformOf, setRemote, storeApi, storeListingApi, useRemote } from "@/lib/store";
 import { useLocationSearch } from "@/lib/use-location-search";
 
 import { ErrorBox, Loading, panelClass } from "../store/store-ui";
@@ -26,7 +27,19 @@ type Item = { kind: "store"; app: StoreApp; meta: StoreMeta } | { kind: "showroo
 
 function itemBase(item: Item) {
   const x = item.kind === "store" ? item.app : item.service;
-  return { code: x.code, name: x.name, summary: x.summary, description: x.description, category: x.category, url: item.kind === "showroom" ? item.service.url : "", page: pageOf(x.page) };
+  return {
+    code: x.code,
+    name: x.name,
+    summary: x.summary,
+    description: x.description,
+    category: x.category,
+    url: item.kind === "showroom" ? item.service.url : "",
+    // 게시물의 날짜 (ADR-0034): 정한 날, 없으면 API 가 채워 준 등록한 날. 날짜가 없는 예전 응답이면 비워 두고 보내지 않는다
+    date: isDay(x.date) ? x.date : "",
+    // Store 앱의 설치 방식 (ADR-0035)
+    install: item.kind === "store" ? installOf(item.app) : undefined,
+    page: pageOf(x.page),
+  };
 }
 
 function EditForm({ item, asAdmin }: { item: Item; asAdmin: boolean }) {
@@ -56,8 +69,8 @@ function EditForm({ item, asAdmin }: { item: Item; asAdmin: boolean }) {
     setError(null);
     setSaved(null);
     setBusy("기본 정보를 저장하는 중");
-    const basics = { name: draft.name, summary: draft.summary, description: draft.description, category: draft.category };
-    const r = kind === "store" ? await storeApi.editApp(base.code, basics) : await showroomApi.edit(base.code, { ...basics, url: draft.url });
+    const basics = { name: draft.name, summary: draft.summary, description: draft.description, category: draft.category, ...dateField(draft) };
+    const r = kind === "store" ? await storeApi.editApp(base.code, { ...basics, ...(platform ? installField(draft, platform) : {}) }) : await showroomApi.edit(base.code, { ...basics, url: draft.url });
     if (!r.ok) {
       setBusy(null);
       return setError(r.message);

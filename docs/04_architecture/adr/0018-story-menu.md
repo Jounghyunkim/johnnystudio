@@ -1,6 +1,6 @@
 # ADR-0018: 상단 메뉴에 'Story ▾' 를 두고, 영상·사진·글·하드웨어는 Story 의 유형별 페이지에 모은다
 
-- **상태**: 제안됨 (결정 1·6 의 헤더 메뉴 'Story ▾' 와 결정 5 의 묶음 이름·Life Log 탭은 대체됨 → [ADR-0027](0027-library-life-log-top-menu.md): 헤더는 Life Log · Library(바로 이동), 묶음 이름은 Library. 결정 3 의 영상 페이지는 일부 대체됨 → [ADR-0021](0021-story-videos-in-api.md): 영상은 운영자가 사이트 화면에서 넣는 API·DB 목록. 글 페이지도 일부 대체됨 → [ADR-0024](0024-story-posts-handwriting-font.md): 글은 운영자가 사이트 화면에서 쓰는 손글씨 글)
+- **상태**: 채택됨 (2026-12-05 일괄 확정: 사용자 지시 "모든 단계에 대해서 권고 사항으로 구현"). 결정 1·6 의 헤더 메뉴 'Story ▾' 와 결정 5 의 묶음 이름·Life Log 탭은 대체됨 → [ADR-0027](0027-library-life-log-top-menu.md): 헤더는 Life Log · Library(바로 이동), 묶음 이름은 Library. 결정 3 의 영상 페이지는 일부 대체됨 → [ADR-0021](0021-story-videos-in-api.md): 영상은 운영자가 사이트 화면에서 넣는 API·DB 목록. 글 페이지도 일부 대체됨 → [ADR-0024](0024-story-posts-handwriting-font.md): 글은 운영자가 사이트 화면에서 쓰는 손글씨 글
 - **날짜**: 2026-11-27 (결정 5: 2026-11-28, 결정 6: 2026-12-03)
 - **관련**: [ADR-0012](0012-member-store.md) 결정 13 (메뉴와 구분선 → 이 ADR 이 구분선 앞을 바꾼다), [ADR-0015](0015-library-as-official-view.md) (Library = Store·Showroom 의 공식 앱·서비스, 재검토 조건),
   [ADR-0016](0016-android-app-type.md) (작품 유형)

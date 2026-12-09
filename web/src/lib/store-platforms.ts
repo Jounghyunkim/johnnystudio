@@ -22,7 +22,7 @@ export const STORE_PLATFORMS = [
     label: "Android 앱",
     short: "Android",
     extensions: [".apk"],
-    description: "Android 휴대폰·태블릿에서 쓰는 앱을 모았습니다. 휴대폰에서 APK 파일을 내려받아 설치합니다.",
+    description: "Android 휴대폰·태블릿에서 쓰는 앱을 모았습니다. 휴대폰에서 APK 파일을 내려받아 설치합니다. PC에서 adb로 설치하는 앱은 앱 화면에 설치 순서가 있습니다.",
     formats: "APK 파일(.apk). 서명한 릴리스 빌드를 올려 주세요 (.aab 는 기기에 바로 설치할 수 없어 받지 않습니다)",
     requirementsHint: "Android 8.0 이상\n카메라 권한",
   },
@@ -103,6 +103,47 @@ export const ARCH_HINTS: Record<StorePlatform, string> = {
   linux: "패키지에 적힌 아키텍처를 읽었습니다. 압축 파일은 직접 골라 주세요.",
 };
 
+// ── 설치 방식 (ADR-0035) ──
+
+/**
+ * 앱마다 고르는 설치 방식. 앱 상세의 버전 칸이 이 값에 맞는 설치 안내를 보여 준다 (installHint).
+ * device: 그 기기에서 파일을 열어 설치 · adb: PC 에 내려받아 USB 로 이은 Android 기기에 adb install 로 설치.
+ * 값과 플랫폼별 선택지는 API 의 app/store/models.py (INSTALL_METHODS·PLATFORM_INSTALLS) 와 같아야 한다 (store-platforms.test.ts).
+ */
+export const INSTALL_METHODS = ["device", "adb"] as const;
+export type InstallMethod = (typeof INSTALL_METHODS)[number];
+/** 기록이 없는 앱(설치 방식을 받기 전에 올린 앱)과 예전 응답 */
+export const DEFAULT_INSTALL: InstallMethod = "device";
+
+/** 플랫폼마다 고를 수 있는 설치 방식. 하나뿐이면 양식에 칸을 그리지 않는다 */
+export const PLATFORM_INSTALLS: Record<StorePlatform, readonly InstallMethod[]> = {
+  windows: ["device"],
+  android: ["device", "adb"],
+  macos: ["device"],
+  linux: ["device"],
+};
+
+/** 양식의 선택지 이름 */
+export const INSTALL_LABELS: Record<InstallMethod, string> = {
+  device: "휴대폰에서 바로 설치",
+  adb: "PC에서 adb로 설치",
+};
+
+/** 올리기·고치기 양식의 '설치 방식' 칸 도움말 */
+export const INSTALL_FIELD_HINT =
+  "휴대폰에서 APK를 바로 열어 설치하면 안 되는 앱이면 'PC에서 adb로 설치'를 고릅니다. 앱 화면의 버전 칸에 adb 설치 순서와 명령이 보입니다.";
+
+/** 그 플랫폼에서 설치 방식을 고를 수 있는가 (지금은 Android 만) */
+export const hasInstallChoice = (platform: StorePlatform) => PLATFORM_INSTALLS[platform].length > 1;
+
+/** 응답·양식의 값 → 그 플랫폼에서 쓸 수 있는 설치 방식 (모르는 값·고를 수 없는 값은 기본값) */
+export function installMethodOf(platform: StorePlatform, value: string | null | undefined): InstallMethod {
+  return PLATFORM_INSTALLS[platform].find((m) => m === value) ?? DEFAULT_INSTALL;
+}
+
+/** adb 가 들어 있는 Google 의 Android SDK Platform-Tools 내려받기 페이지 */
+export const ADB_TOOLS_URL = "https://developer.android.com/tools/releases/platform-tools";
+
 // ── 내려받기 화면의 안내 (앱 상세의 버전 칸) ──
 
 /** 셸에 붙여 넣을 파일 이름. 회원이 정한 이름이라 작은따옴표로 감싸서 $(…)·` 가 실행되지 않게 한다 */
@@ -142,10 +183,44 @@ export function signatureNote(platform: StorePlatform, signed: boolean, signedKn
   }[platform];
 }
 
-/** 설치 방법 (Windows 는 설치 프로그램을 여는 것이라 따로 적지 않는다) */
-export function installHint(platform: StorePlatform, fileType: string, fileName: string): { text: string; command?: string } | null {
+/** adb 로 설치하는 명령. APK 를 platform-tools 폴더(adb 가 있는 곳)에 넣고 그 폴더에서 실행한다 */
+export function adbInstallCommand(fileName: string): string {
+  const windows = `# Windows (PowerShell)\n.\\adb.exe devices\n.\\adb.exe install -r ${psQuote(`.\\${fileName}`)}`;
+  const unix = `# macOS · Linux (터미널)\n./adb devices\n./adb install -r ./${shQuote(fileName)}`;
+  return `${windows}\n\n${unix}`;
+}
+
+/** PC 에서 adb 로 설치하는 순서 (ADR-0035). 명령(adbInstallCommand)은 5번에서 실행한다 */
+export const ADB_INSTALL_STEPS: readonly string[] = [
+  "PC에 Android SDK Platform-Tools를 내려받아 압축을 풉니다. adb가 그 안의 platform-tools 폴더에 들어 있습니다.",
+  "휴대폰의 설정 → 휴대전화 정보 → 소프트웨어 정보에서 빌드 번호를 일곱 번 눌러 개발자 옵션을 켜고, 개발자 옵션에서 USB 디버깅을 켭니다. 메뉴 이름은 기기마다 조금 다릅니다.",
+  "휴대폰을 USB 케이블로 PC에 잇고, 휴대폰에 뜨는 USB 디버깅 허용 창에서 허용을 누릅니다.",
+  "위의 내려받기 버튼으로 APK를 PC에 받아 platform-tools 폴더에 넣습니다.",
+  "platform-tools 폴더에서 터미널을 열고 아래 명령을 실행합니다. 첫 명령에 기기가 device로 보이고 둘째 명령이 Success로 끝나면 설치된 것입니다.",
+  "설치를 마치면 USB 디버깅을 다시 끕니다.",
+];
+
+export type InstallHint = {
+  text: string;
+  command?: string;
+  /** 순서대로 따라 하는 설치 단계 (adb) */
+  steps?: readonly string[];
+  /** 설치에 필요한 도구를 받는 곳 (adb) */
+  tool?: { label: string; href: string };
+};
+
+/** 설치 방법 (Windows 는 설치 프로그램을 여는 것이라 따로 적지 않는다). method: 앱의 설치 방식 (ADR-0035) */
+export function installHint(platform: StorePlatform, fileType: string, fileName: string, method: InstallMethod = DEFAULT_INSTALL): InstallHint | null {
   switch (platform) {
     case "android":
+      if (installMethodOf(platform, method) === "adb") {
+        return {
+          text: "이 앱은 휴대폰에서 바로 설치하지 않고, PC에 내려받아 USB로 이은 휴대폰에 adb로 설치합니다.",
+          steps: ADB_INSTALL_STEPS,
+          command: adbInstallCommand(fileName),
+          tool: { label: "Android SDK Platform-Tools 내려받기", href: ADB_TOOLS_URL },
+        };
+      }
       return { text: "휴대폰에서 APK를 내려받아 엽니다. 처음이면 브라우저나 파일 앱에 '출처를 알 수 없는 앱 설치'를 허용해야 합니다." };
     case "macos":
       if (fileType === "dmg") return { text: "DMG를 열고 앱을 응용 프로그램(Applications) 폴더로 끌어 놓습니다." };

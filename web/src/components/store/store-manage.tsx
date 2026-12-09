@@ -12,6 +12,7 @@ import {
   ARCH_LABELS,
   type AdminOverview,
   type StoreApp,
+  type StoreRelease,
   appHref,
   loadRemote,
   localDate,
@@ -225,7 +226,58 @@ function EditButtons({ app, onDelete }: { app: StoreApp; onDelete: OnDelete }) {
   );
 }
 
-function AppLine({ app, onDelete, children }: { app: StoreApp; onDelete: OnDelete; children: ReactNode }) {
+/** 검사가 끝나지 않은 버전이 있는가 (검사 대기·검사 중). 있으면 검토 화면이 결과가 나올 때까지 현황을 다시 읽는다 */
+const isScanning = (r: StoreRelease) => r.scan.status === "queued" || r.scan.status === "scanning";
+
+/** 공개된 버전 중 파일이 남아 있는 것 (다시 검사할 수 있는 것) */
+const publishedReleases = (app: StoreApp) => app.releases.filter((r) => r.status === "published" && r.stored !== false);
+
+/** 여러 버전을 차례로 다시 검사에 넣는다. 서버는 한 번에 하나씩 검사한다 (api/app/store/scan.py 의 잠금) */
+async function rescanAll(ids: number[]): Promise<ApiResult<unknown>> {
+  let last: ApiResult<unknown> = await storeApi.admin.rescan(ids[0]!);
+  for (const id of ids.slice(1)) {
+    if (!last.ok) break;
+    last = await storeApi.admin.rescan(id);
+  }
+  return last;
+}
+
+type Act = (key: string, run: () => Promise<ApiResult<unknown>>) => Promise<void>;
+
+/**
+ * 공개된 버전의 검사 결과와 '다시 검사' (2026-12-05 사용자 확인: 전에는 검토 대기 버전에만 버튼이 있었다).
+ * 검사기(ClamAV)를 나중에 설치한 서버에서 '검사 안 함'으로 남은 버전을 채우거나, 시그니처가 바뀐 뒤 다시 볼 때 쓴다.
+ * 탐지되면 서버가 그 버전을 바로 반려하고 파일을 지운다 (공개된 버전이어도, service.scan_release)
+ */
+function PublishedScans({ app, busy, act }: { app: StoreApp; busy: string | null; act: Act }) {
+  const releases = publishedReleases(app);
+  if (releases.length === 0) return null;
+  return (
+    <ul aria-label={`${app.name} 공개 버전의 검사 결과`} className="basis-full space-y-1.5">
+      {releases.map((r) => (
+        <li key={r.id} className="flex flex-wrap items-center gap-2 text-xs text-fg-muted">
+          <span className="font-mono font-semibold text-fg">{r.version}</span>
+          <ScanBadge scan={r.scan} />
+          {r.scan.detail && <span className="text-fg-subtle">{r.scan.detail}</span>}
+          <button
+            type="button"
+            disabled={busy !== null || isScanning(r)}
+            onClick={() => act(`scan${r.id}`, () => storeApi.admin.rescan(r.id))}
+            className={cx(buttonClass("ghost", "sm"), "disabled:opacity-60")}
+          >
+            <RotateCw aria-hidden="true" className={cx("size-4", (busy === `scan${r.id}` || isScanning(r)) && "animate-spin")} />
+            다시 검사
+            <span className="sr-only">
+              : {app.name} {r.version}
+            </span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function AppLine({ app, onDelete, children, below }: { app: StoreApp; onDelete: OnDelete; children: ReactNode; below?: ReactNode }) {
   return (
     <li className="flex flex-wrap items-center justify-between gap-3 py-3">
       <div className="min-w-0">
@@ -247,6 +299,7 @@ function AppLine({ app, onDelete, children }: { app: StoreApp; onDelete: OnDelet
           지우기
         </button>
       </div>
+      {below}
     </li>
   );
 }
@@ -255,6 +308,15 @@ function Overview({ data, setAsk, onDelete }: { data: AdminOverview; setAsk: (a:
   const [busy, error, act] = useAction();
   const section = "space-y-4";
   const heading = "text-xl font-bold tracking-tight text-fg";
+  // 공개된 버전 모두 (최근 공개한 앱 30개 안에서). '모두 다시 검사'가 차례로 검사에 넣는다
+  const published = data.recent.flatMap(publishedReleases);
+  // 검사 중인 버전이 있으면 10초마다 Store 현황만 다시 읽는다 (/api/ 요청 제한 30회/분 안쪽)
+  const scanning = [...data.pending, ...data.recent, ...data.hidden].some((a) => a.releases.some(isScanning));
+  useEffect(() => {
+    if (!scanning) return;
+    const timer = setInterval(() => void loadRemote("admin", storeApi.admin.overview), 10_000);
+    return () => clearInterval(timer);
+  }, [scanning]);
   return (
     <div className="space-y-12">
       <p className="text-sm font-semibold text-accent">Store (회원 앱)</p>
@@ -326,13 +388,31 @@ function Overview({ data, setAsk, onDelete }: { data: AdminOverview; setAsk: (a:
       </section>
 
       <section aria-labelledby="recent-title" className={section}>
-        <h2 id="recent-title" className={heading}>
-          최근 공개한 앱
-        </h2>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 id="recent-title" className={heading}>
+            최근 공개한 앱
+          </h2>
+          {data.scanner && published.length > 0 && (
+            <button
+              type="button"
+              disabled={busy !== null || scanning}
+              onClick={() => act("scanall", () => rescanAll(published.map((r) => r.id)))}
+              className={cx(buttonClass("secondary", "sm"), "disabled:opacity-60")}
+            >
+              <RotateCw aria-hidden="true" className={cx("size-4", (busy === "scanall" || scanning) && "animate-spin")} />
+              {scanning ? "검사하는 중" : `공개한 버전 모두 다시 검사 (${published.length})`}
+            </button>
+          )}
+        </div>
+        {scanning && (
+          <p role="status" className="text-sm text-fg-muted">
+            한 번에 하나씩 검사합니다. 큰 파일은 몇 분 걸리고, 결과는 이 화면에 차례로 나타납니다.
+          </p>
+        )}
         <ul className="divide-y divide-line rounded-card border border-line px-5">
           {data.recent.length === 0 && <li className="py-3 text-sm text-fg-muted">없음</li>}
           {data.recent.map((a) => (
-            <AppLine key={a.code} app={a} onDelete={onDelete}>
+            <AppLine key={a.code} app={a} onDelete={onDelete} below={<PublishedScans app={a} busy={busy} act={act} />}>
               <button
                 type="button"
                 onClick={() => setAsk({ title: `${a.name} 숨기기`, label: "숨기는 사유", action: (reason) => storeApi.admin.hide(a.code, reason) })}

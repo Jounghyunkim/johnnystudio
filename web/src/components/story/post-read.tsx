@@ -182,7 +182,7 @@ export function PostRead() {
           <h2 id="other-posts" className="mb-5 text-lg font-semibold text-fg">
             다른 글
           </h2>
-          <ul className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          <ul className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {others.map((o) => (
               <PostCard key={o.code} post={o} />
             ))}

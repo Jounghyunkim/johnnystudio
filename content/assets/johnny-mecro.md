@@ -3,7 +3,7 @@ title: Johnny Mecro
 type: desktop-app
 summary: 크롬에서 하는 반복 작업을 한 번 녹화해 두고 버튼 하나로 다시 실행하세요. 화면이 바뀌어도 로컬 AI가 버튼을 다시 찾아 주고, 목표만 말하면 스스로 수행합니다.
 status: live
-date: 2026-11-16
+date: 2026-10-18
 tags: [생산성, 데스크톱]
 icon: /media/johnny-mecro/icon.png
 requirements: Windows 10 1809 이상 (x64), Google Chrome 또는 Microsoft Edge, WebView2 런타임

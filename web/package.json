@@ -8,7 +8,7 @@
   },
   "scripts": {
     "dev": "next dev",
-    "build": "next build && node scripts/inject-csp.mjs out",
+    "build": "node scripts/snapshot-official.mjs && next build && node scripts/inject-csp.mjs out",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run",

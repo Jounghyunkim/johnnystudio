@@ -5,7 +5,7 @@ from __future__ import annotations
 import ipaddress
 import logging
 import re
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
@@ -18,8 +18,8 @@ from ..db import User
 from ..listing import page_out, remove_gallery, search_text
 from ..store.files import remove
 from ..store.models import StorePublisher
-from ..store.service import REPORT_RETENTION, iso
-from .models import SERVICE_CATEGORIES, ShowroomReport, ShowroomService, ShowroomServicePage
+from ..store.service import REPORT_RETENTION, date_out, iso, local_day
+from .models import SERVICE_CATEGORIES, ShowroomReport, ShowroomService, ShowroomServiceDate, ShowroomServicePage
 
 log = logging.getLogger("johnnystudio.showroom")
 
@@ -98,6 +98,18 @@ def is_public(svc: ShowroomService, publisher: StorePublisher | None) -> bool:
     return svc.status == "published" and publisher is not None and publisher.blocked_at is None
 
 
+def service_date(svc: ShowroomService) -> date:
+    """서비스의 날짜 (ADR-0034): 소개한 사람이 정한 날, 없으면(날짜를 받기 전에 등록한 서비스) 등록한 날"""
+    return svc.dated.service_date if svc.dated is not None else local_day(svc.created_at)
+
+
+def set_service_date(svc: ShowroomService, day: date) -> None:
+    if svc.dated is None:
+        svc.dated = ShowroomServiceDate(service_date=day)
+    else:
+        svc.dated.service_date = day
+
+
 def service_out(
     svc: ShowroomService, publisher: StorePublisher | None, *, private: bool, owner: User | None = None, official: bool = False
 ) -> dict[str, Any]:
@@ -114,6 +126,7 @@ def service_out(
         "publisher": publisher.display_name if publisher else "",
         "has_icon": svc.has_icon,
         "has_screenshot": svc.has_screenshot,
+        **date_out(service_date(svc), svc.dated is not None),
         "published_at": iso(svc.published_at),
         "updated_at": iso(svc.updated_at),
         "page": page_out(svc.page.data if svc.page else None),
@@ -160,7 +173,9 @@ def card_out(svc: ShowroomService, publisher: StorePublisher | None, *, official
         "has_screenshot": svc.has_screenshot,
         "cover": cover_of(svc),
         "updated_at": iso(svc.published_at or svc.updated_at),
-        # 처음 공개한 때: Life Log 가 작품 파일 없는 공식 서비스를 이 날짜에 둔다 (ADR-0022)
+        # 서비스의 날짜: myStory(Life Log)가 공식 서비스를 이 날짜에 놓는다 (ADR-0034)
+        **date_out(service_date(svc), svc.dated is not None),
+        # 처음 공개한 때: 같은 날짜의 기록끼리 앞뒤를 가린다 (날짜를 받기 전에는 이 날이 Life Log 의 날짜였다, ADR-0022)
         "published_at": iso(svc.published_at),
     }
 
@@ -195,6 +210,7 @@ def purge_user(db: Session, settings: Settings, user_id: str) -> None:
     if ids:
         db.execute(update(ShowroomReport).where(ShowroomReport.service_id.in_(ids)).values(service_id=None))
         db.execute(delete(ShowroomServicePage).where(ShowroomServicePage.service_id.in_(ids)))
+        db.execute(delete(ShowroomServiceDate).where(ShowroomServiceDate.service_id.in_(ids)))
         db.execute(delete(ShowroomService).where(ShowroomService.id.in_(ids)))
         log.info("회원 탈퇴: Showroom 서비스 %d개를 지웠다", len(ids))
     db.execute(update(ShowroomReport).where(ShowroomReport.reporter_id == user_id).values(reporter_id=None))

@@ -16,7 +16,7 @@ type Purpose = "signup" | "reset";
 const COPY: Record<Purpose, { button: string; note: string; back: string; backLink: string }> = {
   signup: {
     button: "인증 메일 받기",
-    note: "메일의 링크를 열어 주소를 확인한 뒤 비밀번호를 정하면 가입이 끝납니다. 받는 정보는 이메일 주소와 비밀번호뿐이고, 비밀번호는 되돌릴 수 없게 변환해서 저장합니다.",
+    note: "메일의 링크를 열어 주소를 확인한 뒤 표시 이름과 비밀번호를 정하면 가입이 끝납니다. 받는 정보는 이메일 주소, 표시 이름(실명이 아니어도 됩니다), 비밀번호뿐이고, 비밀번호는 되돌릴 수 없게 변환해서 저장합니다.",
     back: "이미 계정이 있나요?",
     backLink: "로그인",
   },

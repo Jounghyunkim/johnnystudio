@@ -1,6 +1,6 @@
 # ADR-0027: 상단 메뉴의 'Story ▾' 를 펼치지 않는 'Library' 로 바꾸고, Life Log 를 맨 위 칸으로 올린다
 
-- **상태**: 제안됨
+- **상태**: 채택됨 (2026-12-05 일괄 확정: 사용자 지시 "모든 단계에 대해서 권고 사항으로 구현"). 결정 1 의 순서 'Life Log · Library' 와 메뉴 이름 'Life Log' 는 대체됨 → [ADR-0028](0028-library-first-history.md): 헤더는 Library · History
 - **날짜**: 2026-12-05
 - **관련**: [ADR-0018](0018-story-menu.md) (Story ▾ 메뉴와 Story 탭 → 이 ADR 이 결정 1·6 의 헤더 메뉴와 결정 5 의 묶음 이름·Life Log 탭을 바꾼다),
   [ADR-0012](0012-member-store.md) 결정 13 (구분선), [ADR-0020](0020-store-platforms.md) (Store ▾)

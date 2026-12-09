@@ -179,7 +179,7 @@ function ServerSettings({ s }: { s: SiteStats["server"] }) {
             ["운영자", `${s.admins}명`],
             ["새 앱·서비스 받기", s.uploads_open ? "받는 중" : "멈춤 (이미 공개된 것은 그대로)"],
             ["바이러스 검사", `${s.scanner ? "ClamAV 있음" : "ClamAV 없음 (검사하지 않음)"} · ${s.scan_required ? "탐지 없음이어야 승인" : "검사 없이도 승인할 수 있음"}`],
-            ["올리기 한도", `파일 하나 ${formatBytes(s.file_max_mb * MB)} · 회원당 합계 ${formatBytes(s.user_quota_mb * MB)} · 24시간에 ${s.daily_uploads}번`],
+            ["올리기 한도", `파일 하나 ${formatBytes(s.file_max_mb * MB)} · 회원당 합계 ${formatBytes(s.user_quota_mb * MB)} · 24시간에 ${s.daily_uploads}번 (운영자는 합계·횟수 한도 없음)`],
             ["이용약관 판", <span key="terms" className="font-mono">{s.terms_version}</span>],
           ]}
         />

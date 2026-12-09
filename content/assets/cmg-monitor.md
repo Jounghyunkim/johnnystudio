@@ -3,7 +3,7 @@ title: CMG Monitor
 type: desktop-app
 summary: CPU · 메모리 · GPU 사용량을 실시간으로 보여 주는 Windows용 시스템 모니터. 트레이 아이콘의 막대 3개만 봐도 PC 부하를 알 수 있고, 코어별 사용률, GPU 상세 정보, 상위 프로세스를 한 화면에서 확인합니다.
 status: live
-date: 2026-11-16
+date: 2026-10-12
 tags: [시스템, 데스크톱, 모니터링]
 icon: /media/cmg-monitor/icon.png
 requirements: Windows 10/11 (x64). 앱 화면은 한국어로 제공됩니다.

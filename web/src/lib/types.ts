@@ -2,7 +2,11 @@
  * 클라이언트 컴포넌트에 넘기는 가벼운 형태. fs 를 쓰는 content.ts 를 클라이언트 번들에 끌어들이지 않도록 따로 둔다.
  */
 import type { AssetStatus, AssetType, LogKind } from "./schema";
+import type { LifeLogLink } from "./life-log";
+import type { ServiceCard } from "./showroom";
+import type { StoreCard } from "./store";
 import type { StorePlatform } from "./store-platforms";
+import type { StoryVideo } from "./story-video";
 
 export interface QuickAction {
   label: string;
@@ -79,6 +83,21 @@ export interface OfficialShowroomService {
 export interface LibrarySlugs {
   store: Record<string, string>;
   showroom: Record<string, string>;
+}
+
+/**
+ * 빌드할 때 API 에서 읽어 둔 공개 목록 (web/scripts/snapshot-official.mjs, ADR-0031).
+ * 홈·Library·myStory 의 HTML 을 처음부터 맞는 목록으로 그리는 데 쓴다. 브라우저가 지금 목록을 받으면 그것이 이긴다
+ */
+export interface OfficialSnapshot {
+  apps: StoreCard[];
+  services: ServiceCard[];
+  /** 공개한 영상만. 설명은 앞부분만 있다 (카드 요약용) */
+  videos: StoryVideo[];
+  /** 공개한 글의 수 */
+  postCount: number;
+  /** myStory 의 부모 노드 관계 */
+  links: LifeLogLink[];
 }
 
 export interface TimelineItem {

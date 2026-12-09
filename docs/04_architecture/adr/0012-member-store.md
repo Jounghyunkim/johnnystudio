@@ -1,6 +1,6 @@
 # ADR-0012: 회원 Store·Showroom: 회원이 올린 Windows 앱과 웹 서비스를 운영자 승인 후 공개한다
 
-- **상태**: 제안됨
+- **상태**: 채택됨 (2026-12-05 일괄 확정: 사용자 지시 "모든 단계에 대해서 권고 사항으로 구현")
 - **날짜**: 2026-11-24
 - **관련**: [ADR-0011](0011-absorb-johnnystore.md) (결정 2·6, 결정 4 의 신고·관리자·이용약관을 대체), [JohnnyStore 통합 검토](../../02_planning/features/johnnystore-integration.md) §2-3·§6 S5,
   [Store 기능 명세](../../02_planning/features/store.md), [ideation §8](../../ideation.md) (하지 않을 것), [ADR-0004](0004-nextjs-static-export.md) (정적 내보내기),

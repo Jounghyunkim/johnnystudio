@@ -4,7 +4,9 @@ import { ArrowUpRight } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef } from "react";
 
-import type { NavGroup } from "@/lib/nav";
+import { useSession } from "@/lib/auth";
+import { type NavGroup, visibleTabs } from "@/lib/nav";
+import { type StoreMe, useRemote } from "@/lib/store";
 
 import { cx } from "./ui";
 
@@ -22,6 +24,11 @@ const tabClass = (active: boolean) =>
  */
 export function StoryTabs({ group, current }: { group: NavGroup; current: string }) {
   const ref = useRef<HTMLUListElement>(null);
+  // 아직 내용이 없는 곳(사진·글·하드웨어 등)의 탭은 그 페이지에 있을 때와 운영자에게만 보인다 (lib/nav.ts 의 empty).
+  // 운영자인지는 헤더의 계정 버튼이 불러 둔 값("me")을 읽는다. 빌드된 HTML 에는 로그인 상태가 없으므로 숨긴 채로 나간다
+  const session = useSession();
+  const me = useRemote<StoreMe>(session.status === "signed-in" ? "me" : null);
+  const items = visibleTabs(group.items, current, me?.status === "ready" && me.data.admin);
   useEffect(() => {
     const list = ref.current;
     const active = list?.querySelector<HTMLElement>("[aria-current='page']");
@@ -37,7 +44,7 @@ export function StoryTabs({ group, current }: { group: NavGroup; current: string
         ref={ref}
         className="relative -mx-4 flex gap-1 overflow-x-auto px-1 [scrollbar-width:none] sm:-mx-3 sm:px-0 [&::-webkit-scrollbar]:hidden"
       >
-        {group.items.map((item) => {
+        {items.map((item) => {
           const active = item.href === current;
           return (
             <li key={item.href} className="shrink-0">

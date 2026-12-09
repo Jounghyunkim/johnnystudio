@@ -1,6 +1,6 @@
 # ADR-0014: 운영자의 공식 앱·서비스도 Store·Showroom DB 에서 관리한다
 
-- **상태**: 제안됨
+- **상태**: 채택됨 (2026-12-05 일괄 확정: 사용자 지시 "모든 단계에 대해서 권고 사항으로 구현")
 - **날짜**: 2026-11-26
 - **관련**: [ADR-0012](0012-member-store.md) 결정 8·12 (Store DB 에 사본을 만들지 않는다 → 이 ADR 이 부분 대체), [ADR-0005](0005-file-based-content.md) (작품은 파일),
   [ADR-0009](0009-local-portfolio-manager.md) (작품 관리 도구), [Store](../../02_planning/features/store.md) · [Showroom](../../02_planning/features/showroom.md) 명세

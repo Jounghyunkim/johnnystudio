@@ -11,6 +11,7 @@
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
 
+import { yearOf } from "@/lib/format";
 import { LIFE_LOG_LINKS_KEY, type LifeLogLinks, lifeLogApi, mergeTimeline } from "@/lib/life-log";
 import { loadRemote, useRemote } from "@/lib/store";
 import { type TimelineRow, arrangeTimeline } from "@/lib/timeline-graph";
@@ -18,15 +19,17 @@ import type { LibrarySlugs, TimelineItem } from "@/lib/types";
 
 import { ParentButton, ParentDialog } from "./life-log-parent";
 import { Timeline } from "./timeline";
-import { loadOnce, useOfficialLists, useStoryVideos } from "./use-official-assets";
+import { loadOnce, useOfficialLists, useOfficialSnapshot, useStoryVideos } from "./use-official-assets";
 
-/** 부모 노드 관계 (ADR-0025). 받기 전(불러오는 중·오류)이면 null: 모두 루트(본줄)로 그린다 */
+/** 부모 노드 관계 (ADR-0025). 받기 전(불러오는 중·오류)이면 빌드할 때의 관계(ADR-0031), 그것도 없으면 null: 모두 루트(본줄)로 그린다 */
 function useLifeLogLinks(): LifeLogLinks | null {
+  const snapshot = useOfficialSnapshot();
   const links = useRemote<LifeLogLinks>(LIFE_LOG_LINKS_KEY);
   useEffect(() => {
     loadOnce(LIFE_LOG_LINKS_KEY, () => loadRemote(LIFE_LOG_LINKS_KEY, lifeLogApi.links));
   }, []);
-  return links?.status === "ready" ? links.data : null;
+  if (links?.status === "ready") return links.data;
+  return snapshot ? { links: snapshot.links, admin: false } : null;
 }
 
 function useLifeLog(built: readonly TimelineItem[], linked: LibrarySlugs): { rows: TimelineRow[]; admin: boolean } {
@@ -75,4 +78,14 @@ export function LifeLogTimeline({
 /** 홈 히어로의 '기록' 숫자 */
 export function LifeLogCount({ items, linked }: { items: readonly TimelineItem[]; linked: LibrarySlugs }) {
   return <>{useLifeLog(items, linked).rows.length}</>;
+}
+
+/**
+ * 홈 히어로의 'since': 가장 오래된 기록의 연도. '기록' 숫자와 같은 목록에서 읽는다
+ * (2026-12-05: 작품 파일만 보고 2025 로 나왔다. 영상 기록은 2014 년부터 있다). 기록이 없으면 빈 글자
+ */
+export function LifeLogSince({ items, linked }: { items: readonly TimelineItem[]; linked: LibrarySlugs }) {
+  const { rows } = useLifeLog(items, linked);
+  const oldest = rows.reduce<string | undefined>((min, r) => (min === undefined || r.item.date < min ? r.item.date : min), undefined);
+  return <>{oldest ? yearOf(oldest) : ""}</>;
 }

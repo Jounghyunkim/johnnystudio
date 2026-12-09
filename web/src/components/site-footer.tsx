@@ -1,6 +1,6 @@
 import Link from "next/link";
 
-import { getProfile } from "@/lib/content";
+import { getEmptyStoryKinds, getProfile } from "@/lib/content";
 import { flatNav } from "@/lib/nav";
 
 import { LogoMark } from "./logo-mark";
@@ -22,9 +22,9 @@ export function SiteFooter() {
         </div>
         <nav aria-label="바닥글 메뉴">
           <p className="text-xs font-semibold uppercase tracking-wider text-fg-subtle">둘러보기</p>
-          {/* 항목이 많아(Library 묶음의 Blog·영상·사진·글·하드웨어 포함) 두 줄로 나눈다 */}
+          {/* 항목이 많아(Library 묶음의 Blog·영상·사진·글·하드웨어 포함) 두 줄로 나눈다. 아직 내용이 없는 유형은 뺀다 */}
           <ul className="mt-3 grid grid-cols-2 gap-x-6 gap-y-2 text-sm">
-            {[...flatNav(profile.blog), { href: "/studio/", label: "My Studio" }].map((item) => (
+            {[...flatNav(profile.blog, getEmptyStoryKinds()), { href: "/studio/", label: "My Studio" }].map((item) => (
               <li key={item.href}>
                 {item.external ? (
                   <a href={item.href} target="_blank" rel="noopener noreferrer" className="text-fg-muted hover:text-fg">

@@ -6,8 +6,12 @@
  *
  * 2026-12-01 사용자 요청: Store 화면에서 올린 안드로이드 앱이 Life Log 에 보이지 않았다 (작품 파일이 없어서). 같은 날 "영상에 대해서도 동일하게".
  * - 빌드된 HTML 에는 작품 파일·마일스톤으로 만든 타임라인이 들어 있다 (검색엔진·JS 꺼진 환경, API 가 응답하지 않을 때)
- * - 공식 앱·서비스: Library 와 같은 공식 목록(`?official=true`)에서 작품 파일과 이어지지 않은 것을 처음 공개한 날(서울 날짜)에 더한다.
- *   작품 파일과 이어진 것(storeApp·showroomService)은 작품 파일의 날짜·마일스톤이 이미 있으므로 더하지 않는다
+ * - 공식 앱·서비스: Library 와 같은 공식 목록(`?official=true`)에서 작품 파일과 이어지지 않은 것을 **그 앱·서비스의 날짜**에 더한다
+ *   (ADR-0034, 2026-12-07 사용자 요청 "등록하는 모든 게시물에 대해서 날짜를 입력받도록 … myStory의 시간을 좀더 올바르게"):
+ *   올리거나 고칠 때 정한 날이고, 없으면 등록한 날이다. 날짜가 없는 예전 응답은 전처럼 처음 공개한 날(서울 날짜)
+ *   작품 파일과 이어진 것(storeApp·showroomService)은 작품 파일의 날짜·마일스톤이 이미 있으므로 더하지 않는다.
+ *   다만 Store·Showroom 화면에서 날짜를 정했으면(date_set) 그 작품 줄의 날짜를 그 값으로 바꾼다 (applyPostDates):
+ *   운영 사이트에서는 작품 파일을 고칠 수 없고, 날짜를 넣는 곳은 Store·Showroom 화면이다
  * - Story 영상: 영상 화면과 같은 목록에서 공개한 영상을 영상의 날짜(운영자가 정한 날)에 더한다
  * - 받지 못한 목록(null)은 더하지 않는다
  * - 같은 작품의 앱·웹 서비스는 따로 두고, 먼저 공개한 유형을 본줄로 나머지를 브랜치로 잇는다 (lib/timeline-graph.ts, family)
@@ -17,12 +21,13 @@
  * React·zod 를 가져오지 않는다 (클라이언트 컴포넌트와 테스트가 함께 쓴다).
  */
 import { type ApiResult, apiCall } from "./auth";
+import { isDay } from "./format";
 import { appHref, serviceHref } from "./hrefs";
 import { storeAppType } from "./library";
 import type { ServiceCard } from "./showroom";
 import type { StoreCard } from "./store";
 import { type StoryVideo, plainExcerpt, videoHref } from "./story-video";
-import { appNodeId, familyKey, serviceNodeId, videoNodeId } from "./timeline-graph";
+import { appNodeId, assetNodeId, familyKey, serviceNodeId, videoNodeId } from "./timeline-graph";
 import type { LibrarySlugs, TimelineItem } from "./types";
 
 const SEOUL_DAY = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit" });
@@ -35,6 +40,11 @@ export function seoulDay(iso: string | null | undefined): string | undefined {
   if (Number.isNaN(time.getTime())) return undefined;
   const parts = new Map(SEOUL_DAY.formatToParts(time).map((p) => [p.type, p.value]));
   return `${parts.get("year")}-${parts.get("month")}-${parts.get("day")}`;
+}
+
+/** 앱·서비스의 날짜 (ADR-0034). 날짜가 없는 예전 응답은 처음 공개한 날(서울 날짜) */
+function postDay(post: { date?: string }, at: string | null | undefined): string | undefined {
+  return isDay(post.date) ? post.date : seoulDay(at);
 }
 
 /** 브라우저에서 받은 목록. 아직 받지 못한(불러오는 중·오류) 것은 null */
@@ -57,7 +67,7 @@ export function officialTimelineItems(
   for (const app of apps ?? []) {
     if (app.official === false || linkedApps.has(app.code)) continue;
     const at = app.published_at ?? app.updated_at;
-    const date = seoulDay(at);
+    const date = postDay(app, at);
     if (!date || !at) continue;
     items.push({
       date,
@@ -75,7 +85,7 @@ export function officialTimelineItems(
   for (const svc of services ?? []) {
     if (svc.official === false || linkedServices.has(svc.code)) continue;
     const at = svc.published_at ?? svc.updated_at;
-    const date = seoulDay(at);
+    const date = postDay(svc, at);
     if (!date || !at) continue;
     items.push({
       date,
@@ -91,6 +101,37 @@ export function officialTimelineItems(
     });
   }
   return items;
+}
+
+/**
+ * 작품 파일과 이어진 공식 앱·서비스에 Store·Showroom 화면에서 날짜를 정했으면(date_set) 그 작품 줄(asset:<slug>)의 날짜를 그 값으로 바꾼다 (ADR-0034).
+ * 정하지 않은 것(날짜를 받기 전에 올린 것)은 작품 파일의 날짜 그대로다: 그때의 '등록한 날'은 DB 로 옮긴 날이라 작품의 날짜가 아니다.
+ * 작품을 가리키는 마일스톤(content/lifelog.yaml)은 따로 적은 사건이라 바꾸지 않는다. 바뀐 줄이 없으면 받은 목록 그대로
+ */
+export function applyPostDates(
+  built: readonly TimelineItem[],
+  apps: readonly StoreCard[] | null,
+  services: readonly ServiceCard[] | null,
+  linked: LibrarySlugs,
+): readonly TimelineItem[] {
+  const dateOf = new Map<string, string>();
+  const collect = (posts: readonly (StoreCard | ServiceCard)[] | null, slugs: Record<string, string>) => {
+    for (const post of posts ?? []) {
+      const slug = slugs[post.code];
+      if (slug && post.official !== false && post.date_set === true && isDay(post.date)) dateOf.set(assetNodeId(slug), post.date);
+    }
+  };
+  collect(apps, linked.store);
+  collect(services, linked.showroom);
+  if (dateOf.size === 0) return built;
+  let changed = false;
+  const out = built.map((it) => {
+    const date = it.id ? dateOf.get(it.id) : undefined;
+    if (!date || date === it.date) return it;
+    changed = true;
+    return { ...it, date };
+  });
+  return changed ? out : built;
 }
 
 /** 공개한 Story 영상 → Life Log 줄. 날짜는 영상의 날짜(운영자가 정한 날, 영상 목록의 순서와 같다). 운영자에게 오는 비공개 영상은 뺀다 */
@@ -158,7 +199,7 @@ export function parentChoices(items: readonly TimelineItem[], child: TimelineIte
 }
 
 /**
- * 빌드된 타임라인에 브라우저에서 받은 줄을 더하고 부모 노드를 단다. 최신순 (날짜가 같으면 빌드된 기록이 먼저).
+ * 빌드된 타임라인에 브라우저에서 받은 줄을 더하고, Store·Showroom 에서 정한 날짜를 작품 줄에 맞추고 (ADR-0034), 부모 노드를 단다. 최신순 (날짜가 같으면 빌드된 기록이 먼저).
  * 본줄·브랜치는 lib/timeline-graph.ts 의 arrangeTimeline 이 정한다
  */
 export function mergeTimeline(
@@ -167,7 +208,8 @@ export function mergeTimeline(
   linked: LibrarySlugs,
   links?: readonly LifeLogLink[] | null,
 ): readonly TimelineItem[] {
+  const dated = applyPostDates(built, lists.apps, lists.services, linked);
   const extra = [...officialTimelineItems(lists.apps, lists.services, linked), ...videoTimelineItems(lists.videos)];
-  const all = extra.length ? [...built, ...extra].sort((x, y) => y.date.localeCompare(x.date)) : built;
+  const all = extra.length || dated !== built ? [...dated, ...extra].sort((x, y) => y.date.localeCompare(x.date)) : built;
   return applyParents(all, links);
 }

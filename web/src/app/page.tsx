@@ -2,24 +2,27 @@ import { ArrowRight, BookMarked, Store } from "lucide-react";
 import Link from "next/link";
 
 import { AssetGrid } from "@/components/asset-card";
-import { Faq, FeaturedSpotlight, Principles, Process, Steps } from "@/components/landing";
-import { LifeLogCount, LifeLogTimeline } from "@/components/life-log-timeline";
+import { Faq, FeaturedSpotlight, Steps } from "@/components/landing";
+import { LifeLogCount, LifeLogSince, LifeLogTimeline } from "@/components/life-log-timeline";
 import { LogoFull, LogoMark } from "@/components/logo-mark";
 import { OfficialCount, TypeBoard } from "@/components/type-board";
 import { ButtonLink, Container, SectionHeading } from "@/components/ui";
-import { getAssets, getLibrarySlugs, getProfile, getTimeline, toSummary } from "@/lib/content";
-import { yearOf } from "@/lib/format";
+import { OfficialSnapshotProvider } from "@/components/use-official-assets";
+import { getAssets, getLibrarySlugs, getOfficialSnapshot, getProfile, getTimeline, toSummary } from "@/lib/content";
+import { HISTORY_NAV } from "@/lib/nav";
 import { TYPE_STYLE } from "@/lib/type-style";
 
 /** Showroom = 웹 서비스: 유형 아이콘(브라우저 화면)과 같다 */
 const ShowroomIcon = TYPE_STYLE["web-app"].icon;
 
 /**
- * 홈 = 랜딩 페이지. 처음 온 방문자가 1분 안에 알아야 할 것 (PHILOSOPHY §8):
- * 무엇을 만드는 곳인지 → 어떻게 쓰는지 → 대표 작품 → 원칙 → 함께 일하는 방식 → 최근 기록 → 자주 묻는 질문 → 다음 행동
- * 문구는 content/profile.yaml (landing·principles·process). 작품 수(공개 작품·다루는 작품)는 Library 와 같은 목록을 센다:
- * 빌드에 실린 작품 파일 + 브라우저가 받은 Store·Showroom 공식 목록 (components/type-board.tsx).
- * '기록' 개수와 '최근 기록'은 Life Log 페이지와 같은 목록이다: 빌드된 기록 + Store·Showroom 에만 올린 공식 앱·서비스 (components/life-log-timeline.tsx, ADR-0022).
+ * 홈 = 랜딩 페이지. 처음 온 방문자가 1분 안에 알아야 할 것 (PHILOSOPHY §8): 무엇을 만드는 곳인지, 대표 작품, 바로 써 볼 수 있다는 것.
+ * 무엇을 만드는 곳인지 → 대표 작품 → 어떻게 쓰는지 → 최근 기록 → 자주 묻는 질문 → 다음 행동 (여섯 구역).
+ * '일하는 원칙'과 '함께 일하는 방식'은 About·Work with me 와 같은 내용이라 홈에서 뺐다 (2026-12-05 사이트 검토: 홈이 여덟 구역으로 길었다).
+ * 문구는 content/profile.yaml (landing). 작품 수(공개 작품·다루는 작품)는 Library 와 같은 목록을 센다:
+ * 빌드에 실린 작품 파일 + Store·Showroom 공식 목록 (components/type-board.tsx).
+ * '기록' 개수와 '최근 기록'은 myStory 페이지와 같은 목록이다: 빌드된 기록 + Store·Showroom 에만 올린 공식 앱·서비스 (components/life-log-timeline.tsx, ADR-0022).
+ * 빌드할 때 읽어 둔 공개 목록(ADR-0031)을 함께 넘겨서 HTML 의 개수·기록이 처음부터 맞다. 브라우저는 그 뒤에 바뀐 것만 맞춘다.
  */
 export default function HomePage() {
   const profile = getProfile();
@@ -28,13 +31,12 @@ export default function HomePage() {
   const summaries = assets.map(toSummary);
   const timeline = getTimeline();
   const linked = getLibrarySlugs();
-  const since = timeline.length ? yearOf(timeline[timeline.length - 1]!.date) : undefined;
 
   // 대표 작품: featured 먼저, 모자라면 최신 작품으로 3개까지 채운다
   const featured = [...assets.filter((a) => a.featured), ...assets.filter((a) => !a.featured)].slice(0, 3).map(toSummary);
 
   return (
-    <>
+    <OfficialSnapshotProvider snapshot={getOfficialSnapshot()}>
       <section aria-labelledby="hero-title" className="hero-glow relative overflow-hidden border-b border-line">
         <div aria-hidden="true" className="landing-grid pointer-events-none absolute inset-0" />
         <Container className="relative grid items-center gap-12 pb-20 pt-10 sm:pb-24 sm:pt-14 lg:grid-cols-[1.15fr_1fr] lg:gap-16">
@@ -89,10 +91,12 @@ export default function HomePage() {
                   <LifeLogCount items={timeline} linked={linked} />
                 </dd>
               </div>
-              {since && (
+              {timeline.length > 0 && (
                 <div>
                   <dt className="text-fg-subtle">since</dt>
-                  <dd className="mt-1 text-2xl font-bold tabular-nums text-fg">{since}</dd>
+                  <dd className="mt-1 text-2xl font-bold tabular-nums text-fg">
+                    <LifeLogSince items={timeline} linked={linked} />
+                  </dd>
                 </div>
               )}
             </dl>
@@ -100,13 +104,6 @@ export default function HomePage() {
           <div className="rise rise-delay">
             <TypeBoard assets={summaries} />
           </div>
-        </Container>
-      </section>
-
-      <section aria-labelledby="steps-title" className="py-16 sm:py-24">
-        <Container>
-          <SectionHeading id="steps-title" title="이렇게 쓰세요" description="가입하지 않아도 처음부터 끝까지 쓸 수 있습니다." />
-          <Steps steps={landing.steps} />
         </Container>
       </section>
 
@@ -126,36 +123,20 @@ export default function HomePage() {
         </Container>
       </section>
 
-      <section aria-labelledby="principles-title" className="border-y border-line bg-surface/40 py-16 sm:py-24">
+      <section aria-labelledby="steps-title" className="py-16 sm:py-24">
         <Container>
-          <SectionHeading id="principles-title" title="일하는 원칙" description="무엇을 만들고 어떻게 운영할지 정할 때 이 다섯 가지를 기준으로 삼습니다." />
-          <Principles principles={profile.principles} />
-        </Container>
-      </section>
-
-      <section aria-labelledby="process-title" className="py-16 sm:py-24">
-        <Container>
-          <SectionHeading
-            id="process-title"
-            title="함께 일하는 방식"
-            description="GitHub의 협업 방식을 의뢰 업무에 맞게 옮겼습니다. 의뢰인에게 GitHub 계정은 필요 없습니다."
-            action={
-              <Link href="/work/" className="inline-flex items-center gap-1 text-sm font-semibold text-accent hover:underline">
-                Work with me <ArrowRight aria-hidden="true" className="size-4" />
-              </Link>
-            }
-          />
-          <Process process={profile.process} />
+          <SectionHeading id="steps-title" title="이렇게 쓰세요" description="가입하지 않아도 처음부터 끝까지 쓸 수 있습니다." />
+          <Steps steps={landing.steps} />
         </Container>
       </section>
 
       <section aria-labelledby="log-title" className="py-16 sm:py-20">
         <Container className="grid gap-10 lg:grid-cols-[1fr_1.4fr]">
           <div>
-            <SectionHeading id="log-title" title="최근 기록" description="언제, 무엇을, 왜 만들었는지 Life Log에 남깁니다." />
-            <ButtonLink href="/log/" variant="secondary" size="sm">
+            <SectionHeading id="log-title" title="최근 기록" description="언제, 무엇을, 왜 만들었는지 myStory에 남깁니다." />
+            <ButtonLink href={HISTORY_NAV.href} variant="secondary" size="sm">
               <BookMarked aria-hidden="true" className="size-4" />
-              Life Log 전체 보기
+              myStory 전체 보기
             </ButtonLink>
           </div>
           <LifeLogTimeline items={timeline} linked={linked} limit={4} />
@@ -192,6 +173,6 @@ export default function HomePage() {
           </div>
         </Container>
       </section>
-    </>
+    </OfficialSnapshotProvider>
   );
 }

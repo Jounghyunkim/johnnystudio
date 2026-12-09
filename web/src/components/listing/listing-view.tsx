@@ -12,6 +12,7 @@ import { ArrowUpRight, Check, ChevronLeft, ChevronRight, ExternalLink, X } from 
 import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
 import { type GalleryImage, type ListingKind, type ListingPage, isEmail, isMsStoreUrl, publicWebHost } from "@/lib/listing";
+import { splitLooseStrong } from "@/lib/loose-strong";
 import { UGC_REL } from "@/lib/showroom";
 
 import { MsStoreIcon } from "../ms-store-icon";
@@ -51,7 +52,9 @@ function inline(tokens: Token[] | undefined, key = "i"): ReactNode[] {
         return <span key={k}>{(t as Tokens.Image).text}</span>;
       case "text": {
         const text = t as Tokens.Text;
-        return text.tokens ? <span key={k}>{inline(text.tokens, k)}</span> : <span key={k}>{text.text}</span>;
+        if (text.tokens) return <span key={k}>{inline(text.tokens, k)}</span>;
+        // 한국어에서 Markdown 이 굵게로 읽지 못한 **…**(조사가 붙은 경우)를 굵게로 그린다 (lib/loose-strong.ts)
+        return <span key={k}>{splitLooseStrong(text.text).map((part, j) => (part.strong ? <strong key={j}>{part.text}</strong> : part.text))}</span>;
       }
       case "escape":
         return <span key={k}>{(t as Tokens.Escape).text}</span>;

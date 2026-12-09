@@ -22,7 +22,7 @@ export function SiteHeader() {
           <span className="max-[359px]:sr-only">JohnnyStudio</span>
         </Link>
 
-        {/* 1024px(lg) 부터 펼쳐 보인다 (Store ▾ 는 눌러서 펼친다). 그보다 좁으면 메뉴 버튼 안에 있다 */}
+        {/* 1024px(lg) 부터 펼쳐 보인다 (펼치는 메뉴는 없다, ADR-0032). 그보다 좁으면 메뉴 버튼 안에 있다 */}
         <nav aria-label="주 메뉴" className="ml-4 hidden shrink-0 lg:block">
           <NavLinks blog={blog} />
         </nav>

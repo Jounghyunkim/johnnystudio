@@ -22,7 +22,7 @@ export const TYPE_ACTIONS: Record<AssetType, string> = {
   "web-package": "내려받아 열어 봅니다 (바로 체험은 준비 중)",
   video: "누를 때만 불러오는 영상으로 봅니다",
   gallery: "사진을 크게 넘겨 봅니다",
-  article: "원문 글로 이어집니다",
+  article: "손글씨 서체로 쓴 글을 읽습니다", // Story 글(ADR-0024)에 맞춘 문구 (2026-12-05: 글 화면의 설명과 달랐다)
   hardware: "만든 과정을 사진과 영상으로 봅니다",
 };
 

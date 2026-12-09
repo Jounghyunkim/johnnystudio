@@ -10,11 +10,13 @@
 
 올리는 회원 (로그인)
   GET  /me · POST /me/publisher                표시 이름·약관 동의, 한도·사용량
-  PATCH /me/publisher                          표시 이름만 바꾸기 (이미 정한 회원. 설정 화면, 약관에 다시 동의하지 않는다)
+  PATCH /me/publisher                          표시 이름만 정하거나 바꾸기 (가입 화면·계정·설정 화면. 약관 동의와 따로다, ADR-0033)
   GET  /me/apps                                내 앱 (상태·반려 사유 포함)
   POST /uploads → PUT /uploads/{id}?offset= (8MB 조각) → POST /uploads/{id}/complete?platform= (분석) → POST /apps 또는 /apps/{code}/releases
                                                플랫폼(platform)마다 받는 형식이 다르다. 앱의 플랫폼은 만들 때 정하고, 새 버전은 같은 플랫폼 파일만 받는다
   PATCH·DELETE /apps/{code}, DELETE /apps/{code}/releases/{id}
+                                               POST /apps·PATCH 의 date: 앱의 날짜 (YYYY-MM-DD, 없으면 올리는 날. myStory 가 공식 앱을 이 날짜에 놓는다, ADR-0034)
+                                               POST /apps·PATCH 의 install: 설치 방식 (device·adb. adb 는 Android 앱만, 없으면 device, ADR-0035)
   PUT  /uploads/icons/{code}                   아이콘 바꾸기 (그림 1MB 까지 → 256px PNG 로 다시 그린다.
                                                nginx 의 /api/store/uploads 본문 한도 안에 두려고 이 경로에 있다)
   PUT  /apps/{code}/page                       소개 자료 (기능·사용 방법·질문·링크·그림 순서와 설명, ADR-0013)
@@ -35,7 +37,7 @@ import base64
 import logging
 import re
 import threading
-from datetime import timedelta
+from datetime import date, datetime, timedelta
 from typing import Annotated, Any, Literal
 from urllib.parse import quote
 
@@ -53,10 +55,12 @@ from ..listing import GALLERY_MAX, IMAGE_ID, IMAGE_UPLOAD_MAX_BYTES, Gallery, Li
 from ..security import ip_hash
 from . import service
 from .analyze import PLATFORM_EXTENSIONS, BinaryValidationError, run_icon_isolated, run_isolated, validate_binary
-from .files import UPLOAD_ID, new_storage_key, new_upload_id, remove, safe_file_name, sha256_of, write_chunk
+from .files import UPLOAD_ID, let_nginx_read, new_storage_key, new_upload_id, remove, safe_file_name, sha256_of, write_chunk
 from .models import (
     CATEGORIES,
+    DEFAULT_INSTALL,
     DEFAULT_PLATFORM,
+    PLATFORM_INSTALLS,
     PLATFORMS,
     REPORT_REASONS,
     StoreApp,
@@ -140,6 +144,14 @@ def _visible_app(db: Session, settings: Settings, code: str, user: User | None) 
     return app, publisher, private
 
 
+def _owner_out(settings: Settings, app: StoreApp, publisher: StorePublisher, user: User) -> dict[str, Any]:
+    """앱을 올린 회원에게 주는 응답. GET /apps/{code} 처럼 viewer 를 넣는다: 화면이 이 값으로 앱 캐시를 바꾼다"""
+    admin = service.is_admin(settings, user)
+    out = service.app_out(app, publisher, private=True, official=admin)
+    out["viewer"] = {"owner": True, "admin": admin}
+    return out
+
+
 def _owned_app(db: Session, code: str, user: User) -> StoreApp:
     app = _app(db, code)
     if app.owner_id != user.id:
@@ -206,6 +218,16 @@ def _version(raw: str) -> str:
     return v
 
 
+def _post_date(raw: str | None, now: datetime) -> date | None:
+    """게시물의 날짜 (ADR-0034. Showroom 도 쓴다). 보내지 않았으면 None: 새 게시물은 올리는 날, 고칠 때는 그대로 둔다"""
+    if raw is None or not raw.strip():
+        return None
+    day = service.clean_date(raw.strip(), now)
+    if day is None:
+        raise api_error(status.HTTP_400_BAD_REQUEST, "invalid_field", "날짜는 2026-12-01 처럼 쓰고, 1970년부터 오늘까지의 날을 고릅니다.")
+    return day
+
+
 def _category(raw: str) -> str:
     if raw not in CATEGORIES:
         raise api_error(status.HTTP_400_BAD_REQUEST, "invalid_field", "분류를 목록에서 골라 주세요.")
@@ -216,6 +238,20 @@ def _platform(raw: str) -> str:
     if raw not in PLATFORMS:
         raise api_error(status.HTTP_400_BAD_REQUEST, "invalid_field", "플랫폼을 목록(windows·android·macos·linux)에서 골라 주세요.")
     return raw
+
+
+def _install(raw: str | None, platform: str) -> str | None:
+    """설치 방식 (ADR-0035). 보내지 않았으면 None: 새 앱은 기본값, 고칠 때는 그대로 둔다"""
+    if raw is None or not raw.strip():
+        return None
+    method = raw.strip()
+    if method not in PLATFORM_INSTALLS[platform]:
+        raise api_error(
+            status.HTTP_400_BAD_REQUEST,
+            "invalid_field",
+            f"{PLATFORMS[platform]} 앱의 설치 방식은 {' · '.join(PLATFORM_INSTALLS[platform])} 중에서 고릅니다 (adb 는 Android 앱만).",
+        )
+    return method
 
 
 def _extensions_text(platform: str) -> str:
@@ -262,6 +298,10 @@ class AppIn(BaseModel):
     version: str = Field(max_length=100)
     notes: str = Field(default="", max_length=6000)
     arch: str | None = Field(default=None, max_length=20)
+    # 앱의 날짜 (YYYY-MM-DD, ADR-0034). 없으면 올리는 날
+    date: str | None = Field(default=None, max_length=20)
+    # 설치 방식 (device·adb, ADR-0035). 없으면 device
+    install: str | None = Field(default=None, max_length=20)
 
 
 class ReleaseIn(BaseModel):
@@ -276,6 +316,8 @@ class AppPatch(BaseModel):
     summary: str | None = Field(default=None, max_length=800)
     description: str | None = Field(default=None, max_length=40000)
     category: str | None = Field(default=None, max_length=40)
+    date: str | None = Field(default=None, max_length=20)
+    install: str | None = Field(default=None, max_length=20)
 
 
 class ReportIn(BaseModel):
@@ -382,8 +424,17 @@ def app_gallery_image(code: str, image_id: str, db: DbDep, settings: SettingsDep
     return FileResponse(path, media_type="image/webp", headers={"X-Content-Type-Options": "nosniff", "Cache-Control": IMAGE_CACHE})
 
 
+def _first_part(request: Request) -> bool:
+    """파일의 처음부터 받는 요청인가. 나눠 받기·이어 받기의 뒤 조각(Range 가 0 이 아닌 곳에서 시작)은 내려받기 수에 세지 않는다.
+
+    안드로이드 Chrome 은 한 파일을 여러 조각으로 나눠 받는다: 첫 요청(200) 뒤에 Range 요청(206)이 이어진다 (2026-12-05 운영 로그)
+    """
+    wanted = request.headers.get("range")
+    return wanted is None or re.fullmatch(r"bytes=0-\d*", wanted.strip()) is not None
+
+
 @router.get("/apps/{code}/releases/{release_id}/download")
-def download(code: str, release_id: int, db: DbDep, settings: SettingsDep, session: OptionalSessionDep) -> Response:
+def download(code: str, release_id: int, request: Request, db: DbDep, settings: SettingsDep, session: OptionalSessionDep) -> Response:
     user = _user(db, session)
     app, publisher, private = _visible_app(db, settings, code, user)
     r = next((x for x in app.releases if x.id == release_id), None)
@@ -394,7 +445,7 @@ def download(code: str, release_id: int, db: DbDep, settings: SettingsDep, sessi
     if not path.is_file():
         log.error("Store 파일이 없다: 버전 %d", r.id)
         raise api_error(status.HTTP_404_NOT_FOUND, "not_found", "파일을 찾을 수 없습니다.")
-    if not private:  # 올린 사람·운영자가 받은 것은 세지 않는다
+    if not private and _first_part(request):  # 올린 사람·운영자가 받은 것, 나눠 받는 뒤 조각은 세지 않는다
         r.download_count += 1
         app.download_count += 1
         db.commit()
@@ -405,6 +456,7 @@ def download(code: str, release_id: int, db: DbDep, settings: SettingsDep, sessi
         "Content-Security-Policy": "sandbox; default-src 'none'",
     }
     if settings.store_accel_prefix:
+        let_nginx_read(path)
         headers["X-Accel-Redirect"] = f"{settings.store_accel_prefix}{r.storage_key}"
         return Response(status_code=200, media_type="application/octet-stream", headers=headers)
     return FileResponse(path, media_type="application/octet-stream", headers=headers)
@@ -455,7 +507,8 @@ def my_store(db: DbDep, settings: SettingsDep, session: SessionDep) -> dict[str,
     return {
         "publisher": service.publisher_out(_publisher(db, user.id)),
         "admin": service.is_admin(settings, user),
-        "limits": service.limits_out(settings),
+        # 운영자는 합계·횟수 한도가 null 이다 (한도 없음)
+        "limits": service.limits_out(settings, user),
         "usage": service.usage(db, user.id, utcnow()),
         "uploads_open": settings.store_uploads_open,
         "terms_version": service.TERMS_VERSION,
@@ -507,14 +560,21 @@ class PublisherRename(BaseModel):
 
 @router.patch("/me/publisher")
 def rename_publisher(body: PublisherRename, db: DbDep, settings: SettingsDep, session: SessionDep) -> dict[str, Any]:
-    """표시 이름만 바꾼다. 처음 정할 때는 약관 동의가 필요하므로 POST 를 쓴다. 바꾼 이름은 앱·서비스 화면에 바로 보인다"""
+    """표시 이름만 정하거나 바꾼다 (약관 동의와 따로다). 바꾼 이름은 헤더·계정 화면과 앱·서비스 화면에 바로 보인다.
+
+    아직 없으면 약관에 동의하지 않은 상태로 만든다 (ADR-0033: 가입할 때 표시 이름을 받는다).
+    앱·서비스를 올리려면 POST 로 약관에 동의해야 한다 (_ready_publisher 가 약관 판을 본다).
+    """
     user = _signed_in(db, session)
+    name = _display_name(body.display_name, settings, user)
     p = _publisher(db, user.id)
     if p is None:
-        raise api_error(status.HTTP_409_CONFLICT, "needs_publisher", "아직 표시 이름이 없습니다. 이용약관에 동의하고 처음 정해 주세요.")
-    name = _display_name(body.display_name, settings, user)
-    _check_rename(p, name)
-    p.display_name = name
+        now = utcnow()
+        p = StorePublisher(user_id=user.id, display_name=name, terms_version=service.NO_TERMS, agreed_at=now, created_at=now)
+        db.add(p)
+    else:
+        _check_rename(p, name)
+        p.display_name = name
     db.commit()
     return {"publisher": service.publisher_out(p)}
 
@@ -540,19 +600,21 @@ def start_upload(body: UploadStart, db: DbDep, settings: SettingsDep, session: S
             "bad_type",
             f"{PLATFORMS[platform]} 앱으로 올릴 수 있는 형식은 {_extensions_text(platform)} 입니다 (파일 이름 200자까지).",
         )
-    limits = service.limits_out(settings)
-    if body.size > limits["file_max_bytes"]:
+    limits = service.limits_out(settings, user)
+    file_max, quota, daily = limits["file_max_bytes"], limits["user_quota_bytes"], limits["daily_uploads"]
+    if file_max is not None and body.size > file_max:
         raise api_error(status.HTTP_413_CONTENT_TOO_LARGE, "too_large", f"파일이 너무 큽니다. {settings.store_file_max_mb}MB 까지 올릴 수 있습니다.")
     now = utcnow()
     service.purge_expired(db, settings, now)
     used = service.usage(db, user.id, now)
-    if used["uploads_24h"] >= limits["daily_uploads"]:
+    # 운영자는 횟수·합계 한도가 없다 (limits_out)
+    if daily is not None and used["uploads_24h"] >= daily:
         raise api_error(
             status.HTTP_429_TOO_MANY_REQUESTS,
             "daily_limit",
-            f"24시간 동안 올릴 수 있는 횟수({limits['daily_uploads']}번)를 모두 썼습니다. 내일 다시 시도해 주세요.",
+            f"24시간 동안 올릴 수 있는 횟수({daily}번)를 모두 썼습니다. 내일 다시 시도해 주세요.",
         )
-    if used["bytes_used"] + body.size > limits["user_quota_bytes"]:
+    if quota is not None and used["bytes_used"] + body.size > quota:
         raise api_error(
             status.HTTP_409_CONFLICT,
             "quota",
@@ -741,6 +803,7 @@ def _new_release(settings: Settings, app: StoreApp, u: StoreUpload, version: str
     analysis = u.analysis or {}
     key = new_storage_key()
     d.upload_part(u.id).replace(d.release_file(key))
+    let_nginx_read(d.release_file(key))
     now = utcnow()
     r = StoreRelease(
         version=version,
@@ -877,9 +940,11 @@ def create_app(
     category = _category(body.category)
     version = _version(body.version)
     platform = _platform(body.platform)
+    install = _install(body.install, platform) or DEFAULT_INSTALL
     u = _take_upload(db, settings, body.upload_id, user.id)
     _same_platform(u, platform)
     now = utcnow()
+    day = _post_date(body.date, now) or service.local_day(now)
     code = new_code()
     while db.scalar(select(StoreApp.id).where(StoreApp.code == code)) is not None:
         code = new_code()
@@ -887,12 +952,15 @@ def create_app(
         code=code, owner_id=user.id, name=name, summary=summary, description=description, category=category, created_at=now, updated_at=now
     )
     app.target = StoreAppPlatform(platform=platform)
+    service.set_app_date(app, day)
+    if install != DEFAULT_INSTALL:  # 기본값은 기록 없이 둔다
+        service.set_app_install(app, install)
     db.add(app)
     r = _new_release(settings, app, u, version, notes, body.arch)
     db.commit()
     background.add_task(service.scan_release, request.app.state.db, settings, r.id)
     log.info("Store 새 앱 접수: %s (검토 대기)", app.code)
-    return service.app_out(app, publisher, private=True, official=service.is_admin(settings, user))
+    return _owner_out(settings, app, publisher, user)
 
 
 @router.post("/apps/{code}/releases", status_code=status.HTTP_201_CREATED)
@@ -921,7 +989,7 @@ def add_release(
     db.commit()
     background.add_task(service.scan_release, request.app.state.db, settings, r.id)
     log.info("Store 새 버전 접수: %s %s (검토 대기)", app.code, version)
-    return service.app_out(app, publisher, private=True, official=service.is_admin(settings, user))
+    return _owner_out(settings, app, publisher, user)
 
 
 @router.patch("/apps/{code}")
@@ -936,7 +1004,14 @@ def edit_app(code: str, body: AppPatch, db: DbDep, settings: SettingsDep, sessio
         app.description = _field(body.description, service.clean_text, "설명", DESCRIPTION_MAX)
     if body.category is not None:
         app.category = _category(body.category)
-    app.updated_at = utcnow()
+    now = utcnow()
+    day = _post_date(body.date, now)
+    if day is not None:
+        service.set_app_date(app, day)
+    install = _install(body.install, app.platform)
+    if install is not None and install != app.install:
+        service.set_app_install(app, install)
+    app.updated_at = now
     db.commit()
     return _edited_out(db, settings, app, as_admin)
 

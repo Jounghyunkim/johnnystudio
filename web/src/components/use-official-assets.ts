@@ -10,17 +10,32 @@
  * - 공개한 Story 영상도 더한다 (ADR-0026, 2026-12-04 사용자 요청). 영상 화면과 같은 요청·캐시(VIDEO_LIST_KEY)를 쓴다.
  *   홈의 '영상' 개수도 여기서 나온다 (전에는 /api/story/count 를 따로 더했다)
  * - Life Log(페이지·홈의 '최근 기록')도 같은 목록을 받는다 (useOfficialLists·useStoryVideos, components/life-log-timeline.tsx, ADR-0022)
+ * - 빌드할 때 읽어 둔 목록(스냅샷, ADR-0031)이 있으면 받기 전에는 그것을 쓴다: 빌드된 HTML 과 첫 화면이 처음부터 맞는 개수·카드로 나온다
+ *   (전에는 작품 파일 13개로 그렸다가 목록을 받은 뒤 42개로 바뀌었다). 화면이 OfficialSnapshotProvider 로 감싸 넘긴다. 없으면 예전과 같다
  */
-import { useEffect, useMemo } from "react";
+import { createContext, createElement, type ReactNode, useContext, useEffect, useMemo } from "react";
 
 import { OFFICIAL_SEARCH, mergeOfficial } from "@/lib/library";
 import { type ServiceCard, showroomApi } from "@/lib/showroom";
 import { type StoreCard, loadRemote, storeApi, useRemote } from "@/lib/store";
 import { type StoryVideo, type StoryVideoList, VIDEO_LIST_KEY, storyApi } from "@/lib/story-video";
-import type { AssetSummary } from "@/lib/types";
+import type { AssetSummary, OfficialSnapshot } from "@/lib/types";
 
 const STORE_KEY = "library:store";
 const SHOWROOM_KEY = "library:showroom";
+
+const SnapshotContext = createContext<OfficialSnapshot | null>(null);
+
+/**
+ * 빌드할 때의 공개 목록을 아래 화면에 넘긴다 (서버 컴포넌트인 페이지가 content.ts 의 getOfficialSnapshot() 값을 넣는다).
+ * 목록이 HTML 에 함께 실리므로 이 목록을 쓰는 화면(홈·Library·myStory)만 감싼다
+ */
+export function OfficialSnapshotProvider({ snapshot, children }: { snapshot: OfficialSnapshot | null; children: ReactNode }) {
+  return createElement(SnapshotContext.Provider, { value: snapshot }, children);
+}
+
+/** 빌드할 때의 공개 목록. 감싸지 않은 화면이거나 스냅샷 없이 빌드했으면 null */
+export const useOfficialSnapshot = (): OfficialSnapshot | null => useContext(SnapshotContext);
 
 const pending = new Map<string, Promise<void>>();
 
@@ -33,8 +48,9 @@ export function loadOnce(key: string, load: () => Promise<void>): void {
   );
 }
 
-/** Store·Showroom 의 공식 목록. 받기 전(불러오는 중·오류)인 쪽은 null */
+/** Store·Showroom 의 공식 목록. 받기 전(불러오는 중·오류)인 쪽은 빌드할 때의 목록, 그것도 없으면 null */
 export function useOfficialLists(): { apps: StoreCard[] | null; services: ServiceCard[] | null } {
+  const snapshot = useOfficialSnapshot();
   const storeList = useRemote<{ apps: StoreCard[] }>(STORE_KEY);
   const showroomList = useRemote<{ services: ServiceCard[] }>(SHOWROOM_KEY);
 
@@ -44,18 +60,19 @@ export function useOfficialLists(): { apps: StoreCard[] | null; services: Servic
   }, []);
 
   return {
-    apps: storeList?.status === "ready" ? storeList.data.apps : null,
-    services: showroomList?.status === "ready" ? showroomList.data.services : null,
+    apps: storeList?.status === "ready" ? storeList.data.apps : (snapshot?.apps ?? null),
+    services: showroomList?.status === "ready" ? showroomList.data.services : (snapshot?.services ?? null),
   };
 }
 
-/** Story 영상 목록 (영상 화면과 같은 캐시). 받기 전(불러오는 중·오류)이면 null. 운영자에게는 비공개 영상도 온다 (쓰는 쪽이 뺀다) */
+/** Story 영상 목록 (영상 화면과 같은 캐시). 받기 전(불러오는 중·오류)이면 빌드할 때의 목록, 그것도 없으면 null. 운영자에게는 비공개 영상도 온다 (쓰는 쪽이 뺀다) */
 export function useStoryVideos(): StoryVideo[] | null {
+  const snapshot = useOfficialSnapshot();
   const list = useRemote<StoryVideoList>(VIDEO_LIST_KEY);
   useEffect(() => {
     loadOnce(VIDEO_LIST_KEY, () => loadRemote(VIDEO_LIST_KEY, storyApi.list));
   }, []);
-  return list?.status === "ready" ? list.data.videos : null;
+  return list?.status === "ready" ? list.data.videos : (snapshot?.videos ?? null);
 }
 
 export function useOfficialAssets(built: readonly AssetSummary[]): AssetSummary[] {

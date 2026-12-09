@@ -88,7 +88,7 @@ export function ParentDialog({ item, items, onClose }: { item: TimelineItem; ite
         </p>
         {stale && (
           <p className="mt-3 text-sm leading-relaxed text-fg-muted">
-            전에 고른 부모가 지금 Life Log 에 없거나 이 기록보다 나중 날짜라서 본줄에 그려지고 있습니다. 다시 고르거나 &lsquo;없음&rsquo;으로 저장해 주세요.
+            전에 고른 부모가 지금 myStory에 없거나 이 기록보다 나중 날짜라서 본줄에 그려지고 있습니다. 다시 고르거나 &lsquo;없음&rsquo;으로 저장해 주세요.
           </p>
         )}
         <div className="relative mt-4">

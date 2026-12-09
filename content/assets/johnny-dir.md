@@ -3,7 +3,7 @@ title: Johnny-Dir
 type: desktop-app
 summary: 여러 폴더를 한 화면에 나란히 여는 Windows용 4분할 파일 관리자. 즉시 필터, 스페이스 미리보기, 끌어다 놓기 복사 · 이동, 작업 큐, 워크스페이스 프리셋을 지원합니다.
 status: live
-date: 2026-11-16
+date: 2026-11-03
 tags: [유틸리티, 데스크톱]
 icon: /media/johnny-dir/icon.png
 requirements: Windows 10/11 (x64), WebView2 런타임 (없으면 설치 중에 자동으로 내려받습니다)

@@ -3,13 +3,14 @@
  *
  * - 빌드된 HTML 에는 작품 파일(content/assets)의 카드가 들어 있다 (검색엔진·JS 꺼진 환경, API 가 응답하지 않을 때).
  * - 브라우저에서 Store·Showroom 의 공식 목록(`?official=true`)을 받으면 그것에 맞춘다
- *   - 작품 파일과 이어진 작품(storeApp·showroomService): 이름·소개는 Store·Showroom 의 것. Store·Showroom 에서 내리거나 숨긴 것은 빠진다
+ *   - 작품 파일과 이어진 작품(storeApp·showroomService): 이름·소개는 Store·Showroom 의 것. 날짜도 그 화면에서 정했으면 그 값 (ADR-0034). Store·Showroom 에서 내리거나 숨긴 것은 빠진다
  *   - 작품 파일 없이 Store·Showroom 에만 올린 공식 앱·서비스는 더한다
  *   - 한쪽 목록을 받지 못하면(null) 그쪽 작품은 작품 파일 그대로 둔다
  * - 카드를 누르면 Store 앱 화면이나 Showroom 서비스 화면으로 간다 (lib/hrefs.ts 의 assetHref)
  * - **Story 영상도 함께 보인다** (ADR-0026, 2026-12-04 사용자 요청 "Library에 영상도 포함해서 표시"): 운영자가 사이트 화면에서 넣고 공개한 영상을
  *   '영상' 칸에 더한다. 영상 화면과 같은 목록에서 받고, 카드를 누르면 영상 보기 화면으로 간다. 받지 못하면(null) 더하지 않는다
  */
+import { isDay } from "./format";
 import { appHref, serviceHref } from "./hrefs";
 import { serviceIconSrc, serviceShot, type ServiceCard } from "./showroom";
 import { iconSrc, type StoreCard } from "./store";
@@ -91,6 +92,11 @@ export function videoCardSummary(v: StoryVideo): AssetSummary {
   };
 }
 
+/** Store·Showroom 화면에서 정한 날짜 (ADR-0034). 정하지 않았으면 빈 객체라서 작품 파일의 날짜가 그대로 남는다 (myStory 와 같은 규칙, lib/life-log.ts 의 applyPostDates) */
+function chosenDate(post: { date?: string; date_set?: boolean }): Pick<AssetSummary, "date"> {
+  return post.date_set === true && isDay(post.date) ? { date: post.date } : {};
+}
+
 /**
  * 작품 파일의 카드를 Store·Showroom 의 공식 목록에 맞추고 공개한 Story 영상을 더한다.
  * apps·services 가 null 이면 그쪽은 아직 모른다 (작품 파일 그대로), videos 가 null 이면 영상을 더하지 않는다
@@ -113,12 +119,12 @@ export function mergeOfficial(
       const db = appByCode.get(a.storeApp);
       if (!db) continue; // Store 에서 내렸거나 숨긴 앱
       linkedApps.add(db.code);
-      out.push({ ...a, title: db.name, summary: db.summary || a.summary });
+      out.push({ ...a, title: db.name, summary: db.summary || a.summary, ...chosenDate(db) });
     } else if (a.showroomService && services) {
       const db = svcByCode.get(a.showroomService);
       if (!db) continue;
       linkedServices.add(db.code);
-      out.push({ ...a, title: db.name, summary: db.summary || a.summary, quickAction: { label: "실행", href: db.url }, ...shotOf(db) });
+      out.push({ ...a, title: db.name, summary: db.summary || a.summary, quickAction: { label: "실행", href: db.url }, ...shotOf(db), ...chosenDate(db) });
     } else {
       out.push(a);
     }

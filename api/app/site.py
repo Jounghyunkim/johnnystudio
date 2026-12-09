@@ -131,7 +131,8 @@ def admin_stats(db: DbDep, settings: SettingsDep, session: SessionDep) -> dict[s
             "active_24h": signed_in(AuthSession.last_seen_at >= now - timedelta(hours=24)),
         },
         "store": {
-            "publishers": _count(db, select(func.count()).select_from(StorePublisher)),
+            # 약관에 동의한 회원만 센다 (표시 이름만 정한 회원은 뺀다, ADR-0033)
+            "publishers": _count(db, select(func.count()).select_from(StorePublisher).where(StorePublisher.terms_version != store.NO_TERMS)),
             "blocked": _count(db, select(func.count()).select_from(StorePublisher).where(StorePublisher.blocked_at.is_not(None))),
             "apps": _by_status(db, StoreApp, APP_STATUSES),
             "releases_pending": _count(db, select(func.count()).select_from(StoreRelease).where(StoreRelease.status == "pending")),
@@ -199,7 +200,7 @@ def _member(u: User, p: StorePublisher | None, counts: dict[str, Any], admins: f
     return {
         "id": u.id,
         "email": u.email,
-        # Store·Showroom 에 처음 올릴 때 정하는 표시 이름 (헤더·계정 화면도 같은 값). 정하지 않았으면 null
+        # 가입할 때(또는 나중에) 정하는 표시 이름 (헤더·계정 화면, Store·Showroom 의 '올린 사람'이 같은 값). 정하지 않았으면 null
         "display_name": p.display_name if p else None,
         "admin": u.email.lower() in admins,
         "created_at": store.iso(u.created_at),
@@ -273,7 +274,8 @@ def admin_user(user_id: str, db: DbDep, settings: SettingsDep, session: SessionD
         else {
             "display_name": p.display_name,
             "terms_version": p.terms_version,
-            "agreed_at": store.iso(p.agreed_at),
+            # 약관에 동의한 적이 없으면 terms_version 은 빈 값, agreed_at 은 null
+            "agreed_at": store.iso(p.agreed_at) if p.terms_version != store.NO_TERMS else None,
             "blocked_at": store.iso(p.blocked_at),
             "blocked_reason": p.blocked_reason,
         },

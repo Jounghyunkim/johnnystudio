@@ -141,7 +141,7 @@ export function StoreBrowser({
               {entries.length}개의 앱{membersPending && " · 회원 앱을 불러오는 중…"}
             </p>
             {entries.length > 0 ? (
-              <ul className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+              <ul className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
                 {entries.map((e) => (
                   <li key={e.kind === "official" ? `o:${e.app.slug}` : `m:${e.app.code}`}>
                     <EntryCard entry={e} librarySlugs={librarySlugs} showPlatform={!platform} onDeleteOfficial={canDeleteOfficial ? setDeleting : undefined} />

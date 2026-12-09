@@ -39,7 +39,11 @@ export type ServiceCard = {
   /** 목록 카드에 크게 보이는 화면 그림: 소개 자료 그림 모음의 첫 장 (목록 응답에만, 2026-11-28) */
   cover?: ServiceCover | null;
   updated_at: string | null;
-  /** 처음 공개한 때 (Life Log, ADR-0022). 예전 응답에는 없다 */
+  /** 서비스의 날짜 "YYYY-MM-DD" (ADR-0034): 올린 사람이 정한 날, 없으면 등록한 날. myStory 가 공식 서비스를 이 날짜에 놓는다. 예전 응답에는 없다 */
+  date?: string;
+  /** 올린 사람이 정한 날짜인가 (false: 날짜를 받기 전에 올려서 등록한 날로 채운 값) */
+  date_set?: boolean;
+  /** 처음 공개한 때 (같은 날짜의 기록끼리 앞뒤를 가린다, ADR-0022). 예전 응답에는 없다 */
   published_at?: string | null;
 };
 
@@ -76,7 +80,8 @@ export type ShowroomReport = {
 
 export type ShowroomOverview = { pending: ShowroomService[]; reports: ShowroomReport[]; hidden: ShowroomService[]; recent: ShowroomService[] };
 
-export type ServiceInput = { name: string; url: string; summary: string; description: string; category: string };
+/** date: 서비스의 날짜 "YYYY-MM-DD" (ADR-0034). 보내지 않으면 새 서비스는 등록하는 날, 고칠 때는 그대로 */
+export type ServiceInput = { name: string; url: string; summary: string; description: string; category: string; date?: string };
 
 export const SERVICE_STATUS_LABELS: Record<ServiceStatus, string> = { pending: "검토 대기", published: "공개", rejected: "반려", hidden: "숨김" };
 

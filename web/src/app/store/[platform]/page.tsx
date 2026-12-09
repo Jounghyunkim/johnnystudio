@@ -36,7 +36,7 @@ export default async function StorePlatformPage({ params }: Props) {
       <StoreHeader
         current={storePlatformHref(p.slug)}
         title={p.label}
-        description={`${p.description} 회원 앱은 운영자가 검토하고 바이러스 검사를 거친 것만 공개합니다.`}
+        description={`${p.description} 회원 앱은 운영자가 검토해 승인한 것만 공개하고, 바이러스 검사 결과를 앱 화면에 그대로 표시합니다.`}
         actions={
           <>
             <ButtonLink href={`/store/new/?platform=${p.slug}`} variant="secondary">

@@ -46,7 +46,12 @@ describe("표시", () => {
   });
 
   it("설명의 앞부분은 Markdown 기호를 뺀 글자만", () => {
-    expect(plainExcerpt("## 소개\n\n**굵게** 쓴 [링크](https://example.com)와 `코드`\n- 목록")).toBe("소개 굵게 쓴 링크와 코드 목록");
+    expect(plainExcerpt("## 소개\n\n**굵게** 쓴 [링크](https://example.com)와 `코드`\n- 목록")).toBe("굵게 쓴 링크와 코드 목록");
+    // 제목 줄과 본문이 아닌 구역(목차·링크·영상 정보)은 요약에 넣지 않는다 (2026-12-05)
+    const facts = "## 영상 정보\n\n- **채널**: [채널](<https://www.youtube.com/@x>)\n- **YouTube 게시일**: 2022-12-30\n- **길이**: 1:56";
+    expect(plainExcerpt(facts)).toBe("");
+    expect(plainExcerpt(`## 소개\n\n근접센서를 이용한 화면잠금\n\n## 링크\n\n- <https://example.com>\n\n${facts}`)).toBe("근접센서를 이용한 화면잠금");
+    expect(plainExcerpt(`머리말\n\n## 목차\n\n- **0:00** 시작\n\n### 덧붙임\n\n목차 안\n\n## 만든 과정\n\n본문`)).toBe("머리말 본문");
     expect(plainExcerpt("가".repeat(200), 10)).toBe(`${"가".repeat(9)}…`);
     expect(plainExcerpt("```\nconst x = 1\n```\n본문")).toBe("본문");
   });

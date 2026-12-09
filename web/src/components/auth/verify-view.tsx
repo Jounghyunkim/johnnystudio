@@ -1,6 +1,6 @@
 "use client";
 
-import { CircleCheck, KeyRound, LoaderCircle, TriangleAlert } from "lucide-react";
+import { CircleCheck, House, KeyRound, LoaderCircle, TriangleAlert } from "lucide-react";
 import { useState, useSyncExternalStore } from "react";
 
 import { needsPasswordStep, parseLinkToken, safeNext, type VerifyResult, verifyLink } from "@/lib/auth";
@@ -26,6 +26,7 @@ type Phase =
  * 메일 링크(/login/verify/#t=…)를 연 화면 (ADR-0007, ADR-0008).
  * 1. '계속하기'를 눌러야 링크가 쓰인다 (메일 보안 검사기가 링크를 미리 열어 보더라도 토큰이 쓰이지 않게).
  * 2. 가입·재설정이거나 비밀번호가 없으면 이어서 비밀번호를 정한다. 다음부터는 이메일 + 비밀번호로 로그인한다.
+ *    새로 가입한 계정이면 같은 화면에서 표시 이름도 정한다 (ADR-0033).
  */
 export function VerifyView() {
   const hash = useSyncExternalStore(
@@ -40,19 +41,20 @@ export function VerifyView() {
 
   if (phase.kind === "password") {
     const { result } = phase;
-    const title = result.created ? "가입: 비밀번호 정하기" : result.purpose === "reset" ? "새 비밀번호 정하기" : "비밀번호 정하기";
+    const title = result.created ? "가입: 표시 이름과 비밀번호 정하기" : result.purpose === "reset" ? "새 비밀번호 정하기" : "비밀번호 정하기";
     return (
       <div className={panelClass}>
         <KeyRound aria-hidden="true" className="size-8 text-accent" />
         <h2 className="mt-4 text-lg font-semibold text-fg">{title}</h2>
         <p className="mt-2 text-sm leading-relaxed text-fg-muted">
-          <strong className="font-semibold text-fg">{result.user.email}</strong> 주소를 확인했습니다. 다음부터는 이 이메일과 비밀번호로
-          로그인합니다.
+          <strong className="font-semibold text-fg">{result.user.email}</strong> 주소를 확인했습니다.{" "}
+          {result.created ? "표시 이름과 비밀번호를 정하면 가입이 끝납니다. " : ""}다음부터는 이 이메일과 비밀번호로 로그인합니다.
         </p>
         <div className="mt-6">
           <PasswordForm
             email={result.user.email}
             requireCurrent={false}
+            askDisplayName={result.created}
             submitLabel={result.created ? "가입 완료" : "비밀번호 저장"}
             onDone={() => setPhase({ kind: "done", token: phase.token, result, passwordSet: true })}
           />
@@ -83,7 +85,17 @@ export function VerifyView() {
           {passwordSet && " · 다음부터는 이메일과 비밀번호로 로그인하세요."}
         </p>
         <div className="mt-6 flex flex-wrap gap-3">
-          {next ? <ButtonLink href={next}>이어서 보기</ButtonLink> : <ButtonLink href="/studio/">My Studio로</ButtonLink>}
+          {/* 돌아갈 곳(next)이 있으면 그것이 먼저다. 없으면 Home 이 먼저다 (2026-12-05 사용자 요청: 가입을 마친 뒤 Home 으로 가는 버튼) */}
+          {next && <ButtonLink href={next}>이어서 보기</ButtonLink>}
+          <ButtonLink href="/" variant={next ? "secondary" : "primary"}>
+            <House aria-hidden="true" className="size-4" />
+            Home
+          </ButtonLink>
+          {!next && (
+            <ButtonLink href="/studio/" variant="secondary">
+              My Studio로
+            </ButtonLink>
+          )}
           <ButtonLink href="/account/" variant="secondary">
             계정 보기
           </ButtonLink>
@@ -131,7 +143,7 @@ export function VerifyView() {
     <div className={panelClass}>
       <p className="text-lg font-semibold text-fg">이 브라우저에서 계속할까요?</p>
       <p className="mt-2 text-sm leading-relaxed text-fg-muted">
-        아래 버튼을 누르면 이메일 주소가 확인되고 로그인됩니다. 처음이면 이어서 비밀번호를 정합니다. 직접 요청한 링크가 아니라면 이 창을 닫으세요.
+        아래 버튼을 누르면 이메일 주소가 확인되고 로그인됩니다. 처음이면 이어서 표시 이름과 비밀번호를 정합니다. 직접 요청한 링크가 아니라면 이 창을 닫으세요.
       </p>
       {phase.kind === "error" && (
         <p role="alert" className="mt-4 text-sm text-danger">

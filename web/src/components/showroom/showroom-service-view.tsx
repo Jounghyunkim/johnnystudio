@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
 import { useIsClient } from "@/lib/bookmarks";
+import { formatDate, isDay } from "@/lib/format";
 import { galleryImageSrc, listingEditHref, pageOf } from "@/lib/listing";
 import { SERVICE_STATUS_LABELS, type ShowroomMeta, type ShowroomService, isPlainHttp, serviceShotSrc, showroomApi } from "@/lib/showroom";
 import { loadRemote, localDate, parseAppCode, useRemote } from "@/lib/store";
@@ -73,6 +74,13 @@ export function ShowroomServiceView({ librarySlugs }: { librarySlugs: Readonly<R
         <div className="min-w-0 flex-1">
           <p className="text-sm text-fg-subtle">
             {s.category_label} · 소개한 사람 <span className="text-fg-muted">{s.publisher}</span>
+            {/* 서비스의 날짜 (소개한 사람이 정한 날, ADR-0034). myStory 가 공식 서비스를 놓는 날과 같다 */}
+            {isDay(s.date) && (
+              <>
+                {" · "}
+                <time dateTime={s.date}>{formatDate(s.date)}</time>
+              </>
+            )}
             {s.official && (
               <span className="ml-2 align-middle">
                 <Pill tone="ok">공식</Pill>

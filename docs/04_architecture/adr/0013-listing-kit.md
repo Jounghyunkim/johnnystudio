@@ -1,6 +1,6 @@
 # ADR-0013: Store·Showroom 소개 자료: 공통 항목(Microsoft Store 와 같은 한도) + AI 키트 + 브라우저에서 읽는 md·zip
 
-- **상태**: 제안됨
+- **상태**: 채택됨 (2026-12-05 일괄 확정: 사용자 지시 "모든 단계에 대해서 권고 사항으로 구현")
 - **날짜**: 2026-11-25
 - **관련**: [ADR-0012](0012-member-store.md) (회원 Store·Showroom, 결정 9 의 '고치면 바로 반영'), [소개 자료 기능 명세](../../02_planning/features/listing.md),
   [Store](../../02_planning/features/store.md) · [Showroom](../../02_planning/features/showroom.md) 명세, [ADR-0004](0004-nextjs-static-export.md) (정적 내보내기)
