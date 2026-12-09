@@ -12,26 +12,30 @@ import {
   ARCH_LABELS,
   type AdminOverview,
   type StoreApp,
-  type StoreMeta,
+  type StoreRelease,
   appHref,
   loadRemote,
   localDate,
   storeApi,
   useRemote,
+  platformOf,
 } from "@/lib/store";
+import { platformInfo } from "@/lib/store-platforms";
 
+import { listingEditHref } from "@/lib/listing";
 import { SERVICE_STATUS_LABELS, type ShowroomOverview, type ShowroomService, serviceHref, showroomApi } from "@/lib/showroom";
 
+import { ServiceDeleteDialog } from "../showroom/showroom-edit";
 import { OpenLink, ServiceIcon } from "../showroom/showroom-ui";
 import { ButtonLink, buttonClass, cx } from "../ui";
-import { AppEditDialog, type DeleteTarget, DeleteDialog, IconButton } from "./store-edit";
+import { type DeleteTarget, DeleteDialog, IconButton } from "./store-edit";
 import { AppIcon, ErrorBox, Loading, Pill, PlainText, ScanBadge, dialogClass, inputClass, panelClass, statusTone } from "./store-ui";
 
 type Ask = { title: string; label: string; action: (reason: string) => Promise<ApiResult<unknown>> } | null;
-/** 운영자가 회원 앱의 정보를 고친다 (null 이면 고치기 버튼을 숨긴다: 분류 목록을 아직 못 읽었다) */
-type OnEdit = ((app: StoreApp) => void) | null;
 /** 운영자가 회원 앱을 지운다 (확인 대화상자를 연다) */
 type OnDelete = (target: DeleteTarget) => void;
+/** 운영자가 회원 서비스 소개를 지운다 (확인 대화상자를 연다) */
+type OnDeleteService = (svc: ShowroomService) => void;
 
 const deleteClass = buttonClass("danger", "sm");
 
@@ -106,7 +110,7 @@ function useAction(): [string | null, string | null, (key: string, run: () => Pr
   return [busy, error, act];
 }
 
-function PendingApp({ app, setAsk, onEdit, onDelete }: { app: StoreApp; setAsk: (a: Ask) => void; onEdit: OnEdit; onDelete: OnDelete }) {
+function PendingApp({ app, setAsk, onDelete }: { app: StoreApp; setAsk: (a: Ask) => void; onDelete: OnDelete }) {
   const [busy, error, act] = useAction();
   const pending = app.releases.filter((r) => r.status === "pending");
   const owner = app.owner;
@@ -122,7 +126,7 @@ function PendingApp({ app, setAsk, onEdit, onDelete }: { app: StoreApp; setAsk: 
             {app.status && <Pill tone={statusTone(app.status)}>{APP_STATUS_LABELS[app.status]}</Pill>}
           </h3>
           <p className="mt-1 break-all text-sm text-fg-subtle">
-            {app.publisher} ({app.owner?.email}) · {app.category_label} · {localDate(app.created_at, true)}
+            {app.publisher} ({app.owner?.email}) · {platformInfo(platformOf(app)).short} · {app.category_label} · {localDate(app.created_at, true)}
           </p>
           {app.summary && <p className="mt-2 text-sm text-fg-muted">{app.summary}</p>}
           {app.description && (
@@ -132,7 +136,7 @@ function PendingApp({ app, setAsk, onEdit, onDelete }: { app: StoreApp; setAsk: 
             </details>
           )}
         </div>
-        <EditButtons app={app} onEdit={onEdit} onDelete={onDelete} />
+        <EditButtons app={app} onDelete={onDelete} />
       </div>
 
       <ul className="mt-5 space-y-4 border-t border-line pt-5">
@@ -144,8 +148,10 @@ function PendingApp({ app, setAsk, onEdit, onDelete }: { app: StoreApp; setAsk: 
             </p>
             {r.scan.detail && <p className="text-xs text-fg-subtle">{r.scan.detail}</p>}
             <p className="break-all text-xs text-fg-subtle">
-              {r.file_name} · {formatBytes(r.size)} · {r.file_type.toUpperCase()} · {ARCH_LABELS[r.arch] ?? r.arch} · {r.signed ? "서명 블록 있음" : "서명 없음"}
+              {r.file_name} · {formatBytes(r.size)} · {r.file_type.toUpperCase()} · {ARCH_LABELS[r.arch] ?? r.arch} ·{" "}
+              {r.signed_known === false ? "서명 확인 안 함" : r.signed ? "서명 블록 있음" : "서명 없음"}
               {r.company_name && ` · 개발사 ${r.company_name}`}
+              {r.bundle_id && ` · 패키지 ${r.bundle_id}`}
               {r.inner_path && ` · 압축 안 ${r.inner_path}`}
             </p>
             <p className="break-all font-mono text-xs text-fg-subtle">SHA-256 {r.sha256}</p>
@@ -193,19 +199,25 @@ function PendingApp({ app, setAsk, onEdit, onDelete }: { app: StoreApp; setAsk: 
   );
 }
 
-/** 정보 고치기 + 아이콘 바꾸기 + 앱 지우기 (운영자) */
-function EditButtons({ app, onEdit, onDelete }: { app: StoreApp; onEdit: OnEdit; onDelete: OnDelete }) {
+/**
+ * 편집(소개 꾸미기 화면: 이름·소개·설명·분류·아이콘·소개 자료) + 앱 지우기 (운영자). Showroom 줄의 '편집'과 같다.
+ * 2026-11-26 사용자 요청: 검토 화면의 고치기는 정보 대화상자 대신 소개 꾸미기 화면(/store/listing/?app=)으로 간다
+ */
+function StoreEditLink({ app }: { app: StoreApp }) {
+  return (
+    <ButtonLink href={listingEditHref(app.code)} variant="ghost" size="sm">
+      <Pencil aria-hidden="true" className="size-4" />
+      편집
+    </ButtonLink>
+  );
+}
+
+/** 편집 + 아이콘 바꾸기 + 앱 지우기 (검토 대기 앱) */
+function EditButtons({ app, onDelete }: { app: StoreApp; onDelete: OnDelete }) {
   return (
     <div className="flex flex-wrap gap-2">
-      {onEdit && (
-        <>
-          <button type="button" onClick={() => onEdit(app)} className={buttonClass("ghost", "sm")}>
-            <Pencil aria-hidden="true" className="size-4" />
-            정보 고치기
-          </button>
-          <IconButton app={app} onSaved={reload} />
-        </>
-      )}
+      <StoreEditLink app={app} />
+      <IconButton app={app} onSaved={reload} />
       <button type="button" onClick={() => onDelete({ kind: "app", app })} className={deleteClass}>
         <Trash2 aria-hidden="true" className="size-4" />
         앱 지우기
@@ -214,7 +226,58 @@ function EditButtons({ app, onEdit, onDelete }: { app: StoreApp; onEdit: OnEdit;
   );
 }
 
-function AppLine({ app, onEdit, onDelete, children }: { app: StoreApp; onEdit: OnEdit; onDelete: OnDelete; children: ReactNode }) {
+/** 검사가 끝나지 않은 버전이 있는가 (검사 대기·검사 중). 있으면 검토 화면이 결과가 나올 때까지 현황을 다시 읽는다 */
+const isScanning = (r: StoreRelease) => r.scan.status === "queued" || r.scan.status === "scanning";
+
+/** 공개된 버전 중 파일이 남아 있는 것 (다시 검사할 수 있는 것) */
+const publishedReleases = (app: StoreApp) => app.releases.filter((r) => r.status === "published" && r.stored !== false);
+
+/** 여러 버전을 차례로 다시 검사에 넣는다. 서버는 한 번에 하나씩 검사한다 (api/app/store/scan.py 의 잠금) */
+async function rescanAll(ids: number[]): Promise<ApiResult<unknown>> {
+  let last: ApiResult<unknown> = await storeApi.admin.rescan(ids[0]!);
+  for (const id of ids.slice(1)) {
+    if (!last.ok) break;
+    last = await storeApi.admin.rescan(id);
+  }
+  return last;
+}
+
+type Act = (key: string, run: () => Promise<ApiResult<unknown>>) => Promise<void>;
+
+/**
+ * 공개된 버전의 검사 결과와 '다시 검사' (2026-12-05 사용자 확인: 전에는 검토 대기 버전에만 버튼이 있었다).
+ * 검사기(ClamAV)를 나중에 설치한 서버에서 '검사 안 함'으로 남은 버전을 채우거나, 시그니처가 바뀐 뒤 다시 볼 때 쓴다.
+ * 탐지되면 서버가 그 버전을 바로 반려하고 파일을 지운다 (공개된 버전이어도, service.scan_release)
+ */
+function PublishedScans({ app, busy, act }: { app: StoreApp; busy: string | null; act: Act }) {
+  const releases = publishedReleases(app);
+  if (releases.length === 0) return null;
+  return (
+    <ul aria-label={`${app.name} 공개 버전의 검사 결과`} className="basis-full space-y-1.5">
+      {releases.map((r) => (
+        <li key={r.id} className="flex flex-wrap items-center gap-2 text-xs text-fg-muted">
+          <span className="font-mono font-semibold text-fg">{r.version}</span>
+          <ScanBadge scan={r.scan} />
+          {r.scan.detail && <span className="text-fg-subtle">{r.scan.detail}</span>}
+          <button
+            type="button"
+            disabled={busy !== null || isScanning(r)}
+            onClick={() => act(`scan${r.id}`, () => storeApi.admin.rescan(r.id))}
+            className={cx(buttonClass("ghost", "sm"), "disabled:opacity-60")}
+          >
+            <RotateCw aria-hidden="true" className={cx("size-4", (busy === `scan${r.id}` || isScanning(r)) && "animate-spin")} />
+            다시 검사
+            <span className="sr-only">
+              : {app.name} {r.version}
+            </span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function AppLine({ app, onDelete, children, below }: { app: StoreApp; onDelete: OnDelete; children: ReactNode; below?: ReactNode }) {
   return (
     <li className="flex flex-wrap items-center justify-between gap-3 py-3">
       <div className="min-w-0">
@@ -229,29 +292,34 @@ function AppLine({ app, onEdit, onDelete, children }: { app: StoreApp; onEdit: O
         </p>
       </div>
       <div className="flex flex-wrap gap-2">
-        {onEdit && (
-          <button type="button" onClick={() => onEdit(app)} className={buttonClass("ghost", "sm")}>
-            <Pencil aria-hidden="true" className="size-4" />
-            고치기
-          </button>
-        )}
+        <StoreEditLink app={app} />
         {children}
         <button type="button" onClick={() => onDelete({ kind: "app", app })} className={deleteClass}>
           <Trash2 aria-hidden="true" className="size-4" />
           지우기
         </button>
       </div>
+      {below}
     </li>
   );
 }
 
-function Overview({ data, setAsk, onEdit, onDelete }: { data: AdminOverview; setAsk: (a: Ask) => void; onEdit: OnEdit; onDelete: OnDelete }) {
+function Overview({ data, setAsk, onDelete }: { data: AdminOverview; setAsk: (a: Ask) => void; onDelete: OnDelete }) {
   const [busy, error, act] = useAction();
   const section = "space-y-4";
   const heading = "text-xl font-bold tracking-tight text-fg";
+  // 공개된 버전 모두 (최근 공개한 앱 30개 안에서). '모두 다시 검사'가 차례로 검사에 넣는다
+  const published = data.recent.flatMap(publishedReleases);
+  // 검사 중인 버전이 있으면 10초마다 Store 현황만 다시 읽는다 (/api/ 요청 제한 30회/분 안쪽)
+  const scanning = [...data.pending, ...data.recent, ...data.hidden].some((a) => a.releases.some(isScanning));
+  useEffect(() => {
+    if (!scanning) return;
+    const timer = setInterval(() => void loadRemote("admin", storeApi.admin.overview), 10_000);
+    return () => clearInterval(timer);
+  }, [scanning]);
   return (
     <div className="space-y-12">
-      <p className="text-sm font-semibold text-accent">Store (회원 Windows 앱)</p>
+      <p className="text-sm font-semibold text-accent">Store (회원 앱)</p>
       {!data.scanner && (
         <p role="status" className={cx(panelClass, "text-sm text-amber-300 light:text-amber-800")}>
           서버에 ClamAV(clamscan)가 없어 바이러스 검사를 하지 않습니다.
@@ -268,7 +336,7 @@ function Overview({ data, setAsk, onEdit, onDelete }: { data: AdminOverview; set
         <h2 id="pending-title" className={heading}>
           검토 대기 <span className="text-fg-subtle">{data.pending.length}</span>
         </h2>
-        {data.pending.length === 0 ? <p className="text-sm text-fg-muted">검토할 앱이 없습니다.</p> : data.pending.map((a) => <PendingApp key={a.code} app={a} setAsk={setAsk} onEdit={onEdit} onDelete={onDelete} />)}
+        {data.pending.length === 0 ? <p className="text-sm text-fg-muted">검토할 앱이 없습니다.</p> : data.pending.map((a) => <PendingApp key={a.code} app={a} setAsk={setAsk} onDelete={onDelete} />)}
       </section>
 
       <section aria-labelledby="reports-title" className={section}>
@@ -320,13 +388,31 @@ function Overview({ data, setAsk, onEdit, onDelete }: { data: AdminOverview; set
       </section>
 
       <section aria-labelledby="recent-title" className={section}>
-        <h2 id="recent-title" className={heading}>
-          최근 공개한 앱
-        </h2>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 id="recent-title" className={heading}>
+            최근 공개한 앱
+          </h2>
+          {data.scanner && published.length > 0 && (
+            <button
+              type="button"
+              disabled={busy !== null || scanning}
+              onClick={() => act("scanall", () => rescanAll(published.map((r) => r.id)))}
+              className={cx(buttonClass("secondary", "sm"), "disabled:opacity-60")}
+            >
+              <RotateCw aria-hidden="true" className={cx("size-4", (busy === "scanall" || scanning) && "animate-spin")} />
+              {scanning ? "검사하는 중" : `공개한 버전 모두 다시 검사 (${published.length})`}
+            </button>
+          )}
+        </div>
+        {scanning && (
+          <p role="status" className="text-sm text-fg-muted">
+            한 번에 하나씩 검사합니다. 큰 파일은 몇 분 걸리고, 결과는 이 화면에 차례로 나타납니다.
+          </p>
+        )}
         <ul className="divide-y divide-line rounded-card border border-line px-5">
           {data.recent.length === 0 && <li className="py-3 text-sm text-fg-muted">없음</li>}
           {data.recent.map((a) => (
-            <AppLine key={a.code} app={a} onEdit={onEdit} onDelete={onDelete}>
+            <AppLine key={a.code} app={a} onDelete={onDelete} below={<PublishedScans app={a} busy={busy} act={act} />}>
               <button
                 type="button"
                 onClick={() => setAsk({ title: `${a.name} 숨기기`, label: "숨기는 사유", action: (reason) => storeApi.admin.hide(a.code, reason) })}
@@ -347,7 +433,7 @@ function Overview({ data, setAsk, onEdit, onDelete }: { data: AdminOverview; set
         <ul className="divide-y divide-line rounded-card border border-line px-5">
           {data.hidden.length === 0 && <li className="py-3 text-sm text-fg-muted">없음</li>}
           {data.hidden.map((a) => (
-            <AppLine key={a.code} app={a} onEdit={onEdit} onDelete={onDelete}>
+            <AppLine key={a.code} app={a} onDelete={onDelete}>
               <button type="button" disabled={busy !== null} onClick={() => act(`u${a.code}`, () => storeApi.admin.unhide(a.code))} className={cx(buttonClass("ghost", "sm"), "disabled:opacity-60")}>
                 다시 공개
               </button>
@@ -378,8 +464,24 @@ function Overview({ data, setAsk, onEdit, onDelete }: { data: AdminOverview; set
   );
 }
 
+/** 편집(소개 꾸미기 화면: 이름·주소·아이콘·소개 자료) + 지우기 (운영자). 운영자가 고치면 검토 상태는 그대로다 */
+function ServiceEditButtons({ svc, onDelete }: { svc: ShowroomService; onDelete: OnDeleteService }) {
+  return (
+    <>
+      <ButtonLink href={listingEditHref(svc.code, "showroom")} variant="ghost" size="sm">
+        <Pencil aria-hidden="true" className="size-4" />
+        편집
+      </ButtonLink>
+      <button type="button" onClick={() => onDelete(svc)} className={deleteClass}>
+        <Trash2 aria-hidden="true" className="size-4" />
+        지우기
+      </button>
+    </>
+  );
+}
+
 /** /store/manage/: 운영자 검토 화면. 권한은 API 가 판단한다 (JOHNNYSTUDIO_STORE_ADMINS) */
-function ServiceLine({ svc, children }: { svc: ShowroomService; children: ReactNode }) {
+function ServiceLine({ svc, onDelete, children }: { svc: ShowroomService; onDelete: OnDeleteService; children: ReactNode }) {
   return (
     <li className="flex flex-wrap items-center justify-between gap-3 py-3">
       <div className="min-w-0">
@@ -394,13 +496,16 @@ function ServiceLine({ svc, children }: { svc: ShowroomService; children: ReactN
           {svc.status_reason && ` · 사유: ${svc.status_reason}`}
         </p>
       </div>
-      <div className="flex gap-2">{children}</div>
+      <div className="flex flex-wrap gap-2">
+        {children}
+        <ServiceEditButtons svc={svc} onDelete={onDelete} />
+      </div>
     </li>
   );
 }
 
 /** Showroom 검토: 주소를 직접 열어 보고 승인한다 */
-function ShowroomSections({ data, setAsk }: { data: ShowroomOverview; setAsk: (a: Ask) => void }) {
+function ShowroomSections({ data, setAsk, onDelete }: { data: ShowroomOverview; setAsk: (a: Ask) => void; onDelete: OnDeleteService }) {
   const [busy, error, act] = useAction();
   const heading = "text-xl font-bold tracking-tight text-fg";
   return (
@@ -458,6 +563,7 @@ function ShowroomSections({ data, setAsk }: { data: ShowroomOverview; setAsk: (a
                 <OpenLink href={s.url} name={s.name} ugc className={buttonClass("ghost", "sm")}>
                   주소 열어 보기
                 </OpenLink>
+                <ServiceEditButtons svc={s} onDelete={onDelete} />
               </div>
             </article>
           ))
@@ -520,7 +626,7 @@ function ShowroomSections({ data, setAsk }: { data: ShowroomOverview; setAsk: (a
         <ul className="divide-y divide-line rounded-card border border-line px-5">
           {data.recent.length === 0 && <li className="py-3 text-sm text-fg-muted">없음</li>}
           {data.recent.map((s) => (
-            <ServiceLine key={s.code} svc={s}>
+            <ServiceLine key={s.code} svc={s} onDelete={onDelete}>
               <button
                 type="button"
                 onClick={() => setAsk({ title: `${s.name} 숨기기`, label: "숨기는 사유", action: (reason) => showroomApi.admin.hide(s.code, reason) })}
@@ -541,7 +647,7 @@ function ShowroomSections({ data, setAsk }: { data: ShowroomOverview; setAsk: (a
         <ul className="divide-y divide-line rounded-card border border-line px-5">
           {data.hidden.length === 0 && <li className="py-3 text-sm text-fg-muted">없음</li>}
           {data.hidden.map((s) => (
-            <ServiceLine key={s.code} svc={s}>
+            <ServiceLine key={s.code} svc={s} onDelete={onDelete}>
               <button type="button" disabled={busy !== null} onClick={() => act(`su${s.code}`, () => showroomApi.admin.unhide(s.code))} className={cx(buttonClass("ghost", "sm"), "disabled:opacity-60")}>
                 검토 대기로 되돌리기
               </button>
@@ -559,14 +665,9 @@ export function StoreManage() {
   const signedIn = session.status === "signed-in";
   const overview = useRemote<AdminOverview>(signedIn ? "admin" : null);
   const showroom = useRemote<ShowroomOverview>(signedIn ? "showroom:admin" : null);
-  const meta = useRemote<StoreMeta>("meta");
   const [ask, setAsk] = useState<Ask>(null);
-  const [editing, setEditing] = useState<StoreApp | null>(null);
   const [deleting, setDeleting] = useState<DeleteTarget | null>(null);
-
-  useEffect(() => {
-    void loadRemote("meta", storeApi.meta);
-  }, []);
+  const [deletingService, setDeletingService] = useState<ShowroomService | null>(null);
 
   useEffect(() => {
     if (!signedIn) return;
@@ -600,12 +701,12 @@ export function StoreManage() {
   }
   return (
     <>
-      <Overview data={overview.data} setAsk={setAsk} onEdit={meta?.status === "ready" ? setEditing : null} onDelete={setDeleting} />
-      {showroom?.status === "ready" && <ShowroomSections data={showroom.data} setAsk={setAsk} />}
+      <Overview data={overview.data} setAsk={setAsk} onDelete={setDeleting} />
+      {showroom?.status === "ready" && <ShowroomSections data={showroom.data} setAsk={setAsk} onDelete={setDeletingService} />}
       {showroom?.status === "error" && <ErrorBox error={showroom.error} title="Showroom 검토 목록을 불러오지 못했습니다" />}
       {ask && <ReasonDialog ask={ask} onClose={() => setAsk(null)} />}
-      {editing && meta?.status === "ready" && <AppEditDialog app={editing} meta={meta.data} asAdmin onSaved={reload} onClose={() => setEditing(null)} />}
       {deleting && <DeleteDialog target={deleting} asAdmin onDone={reload} onClose={() => setDeleting(null)} />}
+      {deletingService && <ServiceDeleteDialog svc={deletingService} asAdmin onDone={reload} onClose={() => setDeletingService(null)} />}
     </>
   );
 }

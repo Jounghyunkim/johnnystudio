@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
+from typing import Any
 
-from sqlalchemy import Boolean, ForeignKey, Integer, String, Text
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy import JSON, Boolean, Date, ForeignKey, Integer, String, Text
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from ..db import Base, UTCDateTime, utcnow
 
@@ -32,7 +33,7 @@ class ShowroomService(Base):
     code: Mapped[str] = mapped_column(String(12), unique=True, index=True)
     owner_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     name: Mapped[str] = mapped_column(String(80))
-    # https 주소만. 승인 뒤에 바꾸면 다시 검토한다 (router.edit_service)
+    # http·https 의 도메인이나 공인 IP 주소 (service.clean_url, ADR-0019). 승인 뒤에 바꾸면 다시 검토한다 (router.edit_service)
     url: Mapped[str] = mapped_column(String(500))
     summary: Mapped[str] = mapped_column(String(160), default="")
     description: Mapped[str] = mapped_column(Text, default="")
@@ -45,6 +46,31 @@ class ShowroomService(Base):
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
     published_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     reviewed_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+
+    # 소개 자료 (ADR-0013). 없을 수도 있다
+    page: Mapped[ShowroomServicePage | None] = relationship(cascade="all, delete-orphan", passive_deletes=True, lazy="selectin")
+    # 날짜 (ADR-0034). 날짜를 받기 전에 등록한 서비스에는 없다 → 등록한 날 (service.service_date)
+    dated: Mapped[ShowroomServiceDate | None] = relationship(cascade="all, delete-orphan", passive_deletes=True, lazy="selectin")
+
+
+class ShowroomServiceDate(Base):
+    """서비스의 날짜 (ADR-0034): 이 서비스를 만든·내놓은 날. Store 의 store_app_dates 와 같다"""
+
+    __tablename__ = "showroom_service_dates"
+
+    service_id: Mapped[int] = mapped_column(ForeignKey("showroom_services.id", ondelete="CASCADE"), primary_key=True)
+    service_date: Mapped[date] = mapped_column(Date)
+
+
+class ShowroomServicePage(Base):
+    """서비스의 소개 자료. 모양은 app/listing.py (Store 의 store_app_pages 와 같다)"""
+
+    __tablename__ = "showroom_service_pages"
+
+    service_id: Mapped[int] = mapped_column(ForeignKey("showroom_services.id", ondelete="CASCADE"), primary_key=True)
+    data: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    search_text: Mapped[str] = mapped_column(String(400), default="")
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
 
 
 class ShowroomReport(Base):

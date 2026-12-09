@@ -6,9 +6,8 @@ import { type DragEvent, type FormEvent, type ReactNode, useEffect, useId, useSt
 
 import { loginHref, useSession } from "@/lib/auth";
 import { useIsClient } from "@/lib/bookmarks";
-import { formatBytes } from "@/lib/format";
+import { formatBytes, todayLocal } from "@/lib/format";
 import {
-  ACCEPT,
   ARCH_LABELS,
   type Analysis,
   type StoreApp,
@@ -17,16 +16,51 @@ import {
   appHref,
   loadRemote,
   parseAppCode,
+  platformOf,
   setRemote,
   storeApi,
+  storeListingApi,
   useRemote,
 } from "@/lib/store";
+import { LISTING_LIMITS, emptyPage, listingEditHref } from "@/lib/listing";
+import { type ListingDraft, dateField, installField, newDraft, saveListing } from "@/lib/listing-draft";
+import {
+  ARCH_HINTS,
+  DEFAULT_PLATFORM,
+  PLATFORM_ARCHES,
+  STORE_PLATFORMS,
+  type StorePlatform,
+  acceptAttr,
+  acceptsFile,
+  parsePlatform,
+  platformInfo,
+} from "@/lib/store-platforms";
 import { useLocationSearch } from "@/lib/use-location-search";
 
+import { ListingEditor, importListing } from "../listing/listing-editor";
+import { ListingKit, ListingKitPreview } from "../listing/listing-kit";
 import { ButtonLink, buttonClass, cx } from "../ui";
 import { AppIcon, ErrorBox, Loading, inputClass, panelClass } from "./store-ui";
 
-const EXTENSIONS = ACCEPT.split(",");
+/** 아키텍처 고르기 (플랫폼마다 선택지가 다르다. 분석한 값이 목록에 없으면 그것도 넣는다) */
+function ArchSelect({ id, platform, value, onChange, name }: { id: string; platform: StorePlatform; value?: string; onChange?: (v: string) => void; name?: string }) {
+  const options = PLATFORM_ARCHES[platform];
+  const all = value && !options.includes(value) ? [...options, value] : options;
+  return (
+    <select
+      id={id}
+      name={name}
+      {...(onChange ? { value, onChange: (e) => onChange(e.target.value) } : { defaultValue: value })}
+      className={cx(inputClass, "h-12")}
+    >
+      {all.map((v) => (
+        <option key={v} value={v}>
+          {ARCH_LABELS[v] ?? v}
+        </option>
+      ))}
+    </select>
+  );
+}
 
 function Field({ id, label, hint, children }: { id: string; label: string; hint?: string; children: ReactNode }) {
   return (
@@ -64,9 +98,10 @@ export function PublisherForm({ me }: { me: StoreMe }) {
   return (
     <form onSubmit={submit} className={cx(panelClass, "space-y-5")}>
       <div>
-        <h2 className="text-lg font-semibold text-fg">{me.publisher ? "바뀐 이용약관 확인" : "올리기 전에"}</h2>
+        {/* terms_version 이 빈 값이면 표시 이름만 정한 회원이다 (가입할 때, ADR-0033): 약관에 동의한 적이 없다 */}
+        <h2 className="text-lg font-semibold text-fg">{me.publisher?.terms_version ? "바뀐 이용약관 확인" : "올리기 전에"}</h2>
         <p className="mt-2 text-sm leading-relaxed text-fg-muted">
-          {me.publisher
+          {me.publisher?.terms_version
             ? "Store·Showroom 이용약관이 바뀌었습니다. 확인하고 다시 동의해 주세요."
             : "앱·서비스 화면에 보일 표시 이름을 정하고 Store·Showroom 이용약관에 동의해 주세요. 이메일 주소는 다른 사람에게 보이지 않습니다."}
         </p>
@@ -102,23 +137,195 @@ export function PublisherForm({ me }: { me: StoreMe }) {
   );
 }
 
-type Phase = { step: "pick"; error?: string } | { step: "uploading"; name: string; ratio: number } | { step: "form"; analysis: Analysis } | { step: "done"; app: StoreApp };
+/** 설치 파일 분석 결과 (아이콘·형식·아키텍처·서명·패키지 이름·최소 환경·SHA-256·경고) */
+function AnalysisPanel({ a }: { a: Analysis }) {
+  const platform = a.platform ?? DEFAULT_PLATFORM;
+  const signature = a.signed_known === false ? "서명 확인 안 함" : a.signed ? (platform === "android" ? "APK 서명 포함" : "코드 서명 포함") : "코드 서명 없음";
+  return (
+    <section aria-label="파일 분석 결과" className={panelClass}>
+      <div className="flex items-start gap-4">
+        {a.icon ? (
+          <img src={a.icon} alt="파일에서 찾은 아이콘" width={256} height={256} className="size-16 shrink-0 rounded-2xl bg-raised" />
+        ) : (
+          <AppIcon code="none" hasIcon={false} name="" className="size-16 shrink-0" />
+        )}
+        <div className="min-w-0">
+          <p className="break-all font-semibold text-fg">{a.file_name}</p>
+          <p className="mt-1 text-sm text-fg-subtle">
+            {[platformInfo(platform).short, formatBytes(a.size), a.file_type.toUpperCase(), ARCH_LABELS[a.arch] ?? a.arch, signature, a.min_os].filter(Boolean).join("  ·  ")}
+          </p>
+          {a.bundle_id && <p className="mt-1 break-all font-mono text-xs text-fg-subtle">패키지 {a.bundle_id}</p>}
+          <p className="mt-2 break-all font-mono text-xs text-fg-subtle">SHA-256 {a.sha256}</p>
+        </div>
+      </div>
+      {a.warnings.length > 0 && (
+        <ul className="mt-4 space-y-1 text-sm text-amber-300 light:text-amber-800">
+          {a.warnings.map((w) => (
+            <li key={w} className="flex items-start gap-2">
+              <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+              {w}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
 
-function Uploader({ me, meta, target }: { me: StoreMe; meta: StoreMeta; target: StoreApp | null }) {
+/**
+ * 새 앱: 분석 결과 → AI 키트(프롬프트 복사·소개 자료 불러오기) → 소개 자료 편집 → 버전 → 검토 요청 (ADR-0013).
+ * 앱을 만든 뒤 아이콘·그림·소개 자료를 이어서 올린다. 그림 하나가 실패해도 앱은 접수된다.
+ */
+function NewAppForm({
+  analysis: a,
+  platform,
+  meta,
+  onDone,
+  onCancel,
+}: {
+  analysis: Analysis;
+  platform: StorePlatform;
+  meta: StoreMeta;
+  onDone: (app: StoreApp, failed: string[]) => void;
+  onCancel: () => void;
+}) {
+  const [draft, setDraft] = useState<ListingDraft>(() =>
+    newDraft(
+      // 날짜의 처음 값은 올리는 오늘이다 (ADR-0034). 예전에 만든 앱이면 '기본 정보'의 날짜 칸에서 바꾼다
+      { name: a.suggested.name, summary: a.suggested.summary, version: a.suggested.version, category: "utility" in meta.categories ? "utility" : Object.keys(meta.categories)[0], date: todayLocal() },
+      { ...emptyPage(), developer: a.company_name.slice(0, LISTING_LIMITS.developer), copyright: a.legal_copyright.slice(0, LISTING_LIMITS.copyright) },
+    ),
+  );
+  const [arch, setArch] = useState(a.arch);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const ids = { version: useId(), arch: useId(), notes: useId() };
+  const msCategories = meta.listing.ms_categories;
+
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setError(null);
+    setBusy("앱을 접수하는 중");
+    const r = await storeApi.createApp({
+      upload_id: a.upload_id,
+      platform,
+      name: draft.name,
+      summary: draft.summary,
+      description: draft.description,
+      category: draft.category,
+      version: draft.version,
+      notes: draft.notes,
+      arch,
+      ...dateField(draft),
+      ...installField(draft, platform),
+    });
+    if (!r.ok) {
+      setBusy(null);
+      return setError(r.message);
+    }
+    const s = await saveListing(storeListingApi, r.data.code, draft, setBusy);
+    const failed = s.ok ? s.failed : [...s.failed, `소개 자료: ${s.message}`];
+    const fresh = await storeApi.app(r.data.code);
+    setBusy(null);
+    const app = fresh.ok ? fresh.data : r.data;
+    setRemote(`app:${app.code}`, app);
+    onDone(app, failed);
+  }
+
+  return (
+    <form onSubmit={submit} className="space-y-6">
+      <AnalysisPanel a={a} />
+      <ListingKit
+        kind="store"
+        platform={platform}
+        categories={meta.categories}
+        msCategories={msCategories}
+        onImport={async (imp) => {
+          const r = await importListing(draft, imp, meta.categories, msCategories);
+          setDraft(r.draft);
+          return r.notes;
+        }}
+      />
+      <ListingEditor kind="store" platform={platform} draft={draft} onChange={setDraft} categories={meta.categories} msCategories={msCategories} iconSrc={a.icon} releaseNotes />
+      <fieldset className={cx(panelClass, "space-y-5")}>
+        <legend className="sr-only">버전</legend>
+        <p aria-hidden="true" className="text-base font-semibold text-fg">
+          버전
+        </p>
+        <div className="grid gap-5 sm:grid-cols-2">
+          <Field id={ids.version} label="버전" hint="예: 1.2.0">
+            <input id={ids.version} required maxLength={40} value={draft.version} onChange={(e) => setDraft({ ...draft, version: e.target.value })} className={cx(inputClass, "h-12 font-mono")} />
+          </Field>
+          <Field id={ids.arch} label="아키텍처" hint={ARCH_HINTS[platform]}>
+            <ArchSelect id={ids.arch} platform={platform} value={arch} onChange={setArch} />
+          </Field>
+        </div>
+        <Field id={ids.notes} label="바뀐 점 (선택)" hint={`${LISTING_LIMITS.notes}자까지${platform === "windows" ? " (Microsoft Store 의 '이번 버전의 새로운 기능'과 같은 한도)" : ""}`}>
+          <textarea id={ids.notes} maxLength={LISTING_LIMITS.notes} rows={3} value={draft.notes} onChange={(e) => setDraft({ ...draft, notes: e.target.value })} className={cx(inputClass, "py-3")} />
+        </Field>
+      </fieldset>
+      {error && (
+        <p role="alert" className="text-sm text-danger">
+          {error}
+        </p>
+      )}
+      <div className="flex flex-wrap gap-3">
+        <button type="submit" disabled={busy !== null} className={cx(buttonClass("primary"), "disabled:opacity-60")}>
+          {busy && <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />}
+          {busy ?? "검토 요청하기"}
+        </button>
+        <button type="button" disabled={busy !== null} onClick={onCancel} className={buttonClass("ghost")}>
+          취소하고 파일 지우기
+        </button>
+      </div>
+    </form>
+  );
+}
+
+type Phase = { step: "pick"; error?: string } | { step: "uploading"; name: string; ratio: number } | { step: "form"; analysis: Analysis } | { step: "done"; app: StoreApp; failed: string[] };
+
+/** 새 앱의 플랫폼 고르기 (Store ▾ 의 하위 메뉴와 같은 넷). 고른 값은 주소(?platform=)에 남는다 */
+function PlatformPicker({ value, onChange }: { value: StorePlatform; onChange: (p: StorePlatform) => void }) {
+  return (
+    <fieldset className={panelClass}>
+      <legend className="sr-only">어떤 앱을 올리나요</legend>
+      <p aria-hidden="true" className="text-sm font-semibold text-fg">
+        어떤 앱을 올리나요
+      </p>
+      <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {STORE_PLATFORMS.map((p) => (
+          <label
+            key={p.slug}
+            className={cx(
+              "flex h-12 cursor-pointer items-center justify-center rounded-xl border px-3 text-sm font-semibold transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-accent",
+              value === p.slug ? "border-accent bg-accent/10 text-fg" : "border-line text-fg-muted hover:border-line-strong hover:text-fg",
+            )}
+          >
+            <input type="radio" name="platform" value={p.slug} checked={value === p.slug} onChange={() => onChange(p.slug)} className="sr-only" />
+            {p.label}
+          </label>
+        ))}
+      </div>
+      <p className="mt-3 text-xs text-fg-subtle">{platformInfo(value).formats}</p>
+    </fieldset>
+  );
+}
+
+function Uploader({ me, meta, target, platform, onPlatform }: { me: StoreMe; meta: StoreMeta; target: StoreApp | null; platform: StorePlatform; onPlatform: (p: StorePlatform) => void }) {
   const [phase, setPhase] = useState<Phase>({ step: "pick" });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
-  const ids = { file: useId(), name: useId(), summary: useId(), description: useId(), category: useId(), version: useId(), notes: useId(), arch: useId() };
+  const ids = { file: useId(), version: useId(), notes: useId(), arch: useId() };
   const { limits, usage } = me;
+  const info = platformInfo(platform);
 
   async function start(file: File) {
-    const lower = file.name.toLowerCase();
-    if (!EXTENSIONS.some((ext) => lower.endsWith(ext))) return setPhase({ step: "pick", error: `올릴 수 있는 형식은 ${EXTENSIONS.join(" ")} 입니다.` });
+    if (!acceptsFile(platform, file.name)) return setPhase({ step: "pick", error: `${info.label}으로 올릴 수 있는 형식은 ${info.extensions.join(" ")} 입니다.` });
     if (file.size > limits.file_max_bytes) return setPhase({ step: "pick", error: `파일이 너무 큽니다. ${formatBytes(limits.file_max_bytes)}까지 올릴 수 있습니다.` });
     if (file.size === 0) return setPhase({ step: "pick", error: "빈 파일입니다." });
     setPhase({ step: "uploading", name: file.name, ratio: 0 });
-    const r = await storeApi.upload(file, (ratio) => setPhase({ step: "uploading", name: file.name, ratio }));
+    const r = await storeApi.upload(file, platform, (ratio) => setPhase({ step: "uploading", name: file.name, ratio }));
     if (r.ok) setPhase({ step: "form", analysis: r.data });
     else setPhase({ step: "pick", error: r.message });
     void loadRemote("me", storeApi.me);
@@ -137,14 +344,15 @@ function Uploader({ me, meta, target }: { me: StoreMe; meta: StoreMeta; target: 
     const text = (k: string) => String(f.get(k) ?? "");
     setSaving(true);
     setError(null);
+    if (!target) return;
     const release = { upload_id: analysis.upload_id, version: text("version"), notes: text("notes"), arch: text("arch") };
-    const r = target
-      ? await storeApi.addRelease(target.code, release)
-      : await storeApi.createApp({ ...release, name: text("name"), summary: text("summary"), description: text("description"), category: text("category") });
+    const r = await storeApi.addRelease(target.code, release);
     setSaving(false);
     if (!r.ok) return setError(r.message);
-    setRemote(`app:${r.data.code}`, r.data);
-    setPhase({ step: "done", app: r.data });
+    // 이 화면은 캐시의 viewer.owner 로 '내 앱인가'를 본다 (StoreUpload). viewer 없이 바꾸면 '접수했습니다' 대신 오류 상자가 보인다
+    const app = { ...r.data, viewer: r.data.viewer ?? target.viewer };
+    setRemote(`app:${app.code}`, app);
+    setPhase({ step: "done", app, failed: [] });
   }
 
   async function cancel(analysis: Analysis) {
@@ -161,10 +369,21 @@ function Uploader({ me, meta, target }: { me: StoreMe; meta: StoreMeta; target: 
           접수했습니다
         </p>
         <p className="mt-2 text-sm leading-relaxed text-fg-muted">
-          바이러스 검사를 거쳐 운영자가 검토한 뒤 공개합니다. 결과는 <Link href="/store/mine/" className="underline underline-offset-4">내 앱</Link>에서 볼 수 있습니다.
+          운영자가 검토한 뒤 공개합니다. 검토와 바이러스 검사 결과는 <Link href="/store/mine/" className="underline underline-offset-4">내 앱</Link>에서 볼 수 있습니다.
         </p>
+        {phase.failed.length > 0 && (
+          <ul role="alert" className="mt-3 space-y-1 text-sm text-danger">
+            {phase.failed.map((f) => (
+              <li key={f}>{f}</li>
+            ))}
+            <li className="text-fg-muted">&lsquo;소개 꾸미기&rsquo;에서 다시 올릴 수 있습니다.</li>
+          </ul>
+        )}
         <div className="mt-6 flex flex-wrap gap-3">
           <ButtonLink href={appHref(phase.app.code)}>앱 화면 보기</ButtonLink>
+          <ButtonLink href={listingEditHref(phase.app.code)} variant="secondary">
+            소개 꾸미기
+          </ButtonLink>
           <ButtonLink href="/store/mine/" variant="secondary">
             내 앱
           </ButtonLink>
@@ -173,76 +392,28 @@ function Uploader({ me, meta, target }: { me: StoreMe; meta: StoreMeta; target: 
     );
   }
 
+  if (phase.step === "form" && !target) {
+    const analysis = phase.analysis;
+    return <NewAppForm analysis={analysis} platform={platform} meta={meta} onDone={(app, failed) => setPhase({ step: "done", app, failed })} onCancel={() => void cancel(analysis)} />;
+  }
+
   if (phase.step === "form") {
     const a = phase.analysis;
     return (
       <form onSubmit={(e) => submit(e, a)} className="space-y-6">
-        <section aria-label="파일 분석 결과" className={panelClass}>
-          <div className="flex items-start gap-4">
-            {a.icon ? (
-              <img src={a.icon} alt="파일에서 찾은 아이콘" width={256} height={256} className="size-16 shrink-0 rounded-2xl bg-raised" />
-            ) : (
-              <AppIcon code="none" hasIcon={false} name="" className="size-16 shrink-0" />
-            )}
-            <div className="min-w-0">
-              <p className="break-all font-semibold text-fg">{a.file_name}</p>
-              <p className="mt-1 text-sm text-fg-subtle">
-                {[formatBytes(a.size), a.file_type.toUpperCase(), ARCH_LABELS[a.arch] ?? a.arch, a.signed ? "코드 서명 포함" : "코드 서명 없음"].join("  ·  ")}
-              </p>
-              <p className="mt-2 break-all font-mono text-xs text-fg-subtle">SHA-256 {a.sha256}</p>
-            </div>
-          </div>
-          {a.warnings.length > 0 && (
-            <ul className="mt-4 space-y-1 text-sm text-amber-300 light:text-amber-800">
-              {a.warnings.map((w) => (
-                <li key={w} className="flex items-start gap-2">
-                  <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-                  {w}
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
+        <AnalysisPanel a={a} />
 
         <div className={cx(panelClass, "space-y-5")}>
-          {!target && (
-            <>
-              <Field id={ids.name} label="앱 이름">
-                <input id={ids.name} name="name" required maxLength={80} defaultValue={a.suggested.name} className={cx(inputClass, "h-12")} />
-              </Field>
-              <Field id={ids.summary} label="한 줄 소개" hint="160자까지. 목록 카드에 보입니다.">
-                <input id={ids.summary} name="summary" maxLength={160} defaultValue={a.suggested.summary} className={cx(inputClass, "h-12")} />
-              </Field>
-              <Field id={ids.description} label="설명" hint="무엇을 하는 프로그램인지, 필요한 환경, 주의할 점을 적어 주세요. 5000자까지.">
-                <textarea id={ids.description} name="description" maxLength={5000} rows={7} className={cx(inputClass, "py-3")} />
-              </Field>
-              <Field id={ids.category} label="분류">
-                <select id={ids.category} name="category" defaultValue="utility" className={cx(inputClass, "h-12")}>
-                  {Object.entries(meta.categories).map(([v, label]) => (
-                    <option key={v} value={v}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-            </>
-          )}
           <div className="grid gap-5 sm:grid-cols-2">
             <Field id={ids.version} label="버전" hint="예: 1.2.0">
               <input id={ids.version} name="version" required maxLength={40} defaultValue={a.suggested.version} className={cx(inputClass, "h-12 font-mono")} />
             </Field>
-            <Field id={ids.arch} label="아키텍처" hint="설치 프로그램은 32비트라도 64비트 앱을 깔 수 있습니다.">
-              <select id={ids.arch} name="arch" defaultValue={a.arch} className={cx(inputClass, "h-12")}>
-                {Object.entries(ARCH_LABELS).map(([v, label]) => (
-                  <option key={v} value={v}>
-                    {label}
-                  </option>
-                ))}
-              </select>
+            <Field id={ids.arch} label="아키텍처" hint={ARCH_HINTS[platform]}>
+              <ArchSelect id={ids.arch} name="arch" platform={platform} value={a.arch} />
             </Field>
           </div>
-          <Field id={ids.notes} label="바뀐 점 (선택)" hint="2000자까지">
-            <textarea id={ids.notes} name="notes" maxLength={2000} rows={3} className={cx(inputClass, "py-3")} />
+          <Field id={ids.notes} label="바뀐 점 (선택)" hint={`${LISTING_LIMITS.notes}자까지${platform === "windows" ? " (Microsoft Store 의 '이번 버전의 새로운 기능'과 같은 한도)" : ""}`}>
+            <textarea id={ids.notes} name="notes" maxLength={1500} rows={3} className={cx(inputClass, "py-3")} />
           </Field>
         </div>
 
@@ -267,6 +438,15 @@ function Uploader({ me, meta, target }: { me: StoreMe; meta: StoreMeta; target: 
   const uploading = phase.step === "uploading";
   return (
     <div className="space-y-4">
+      {!target && !uploading && (
+        <PlatformPicker
+          value={platform}
+          onChange={(p) => {
+            setPhase({ step: "pick" }); // 다른 플랫폼의 형식 오류 문구를 지운다
+            onPlatform(p);
+          }}
+        />
+      )}
       <div
         onDragOver={(e) => {
           e.preventDefault();
@@ -294,16 +474,16 @@ function Uploader({ me, meta, target }: { me: StoreMe; meta: StoreMeta; target: 
         ) : (
           <>
             <FileUp aria-hidden="true" className="mx-auto size-8 text-fg-subtle" />
-            <p className="mt-3 font-semibold text-fg">{target ? `${target.name}의 새 버전 파일을 여기에 놓으세요` : "설치 파일을 여기에 놓으세요"}</p>
+            <p className="mt-3 font-semibold text-fg">{target ? `${target.name}의 새 버전 파일을 여기에 놓으세요` : `${info.label} 파일을 여기에 놓으세요`}</p>
             <p className="mt-1 text-sm text-fg-muted">
-              {EXTENSIONS.join(" ")} · {formatBytes(limits.file_max_bytes)}까지
+              {info.extensions.join(" ")} · {formatBytes(limits.file_max_bytes)}까지
             </p>
             <label htmlFor={ids.file} className={cx(buttonClass("secondary"), "mt-5 cursor-pointer focus-within:outline-2 focus-within:outline-accent")}>
               파일 고르기
               <input
                 id={ids.file}
                 type="file"
-                accept={ACCEPT}
+                accept={acceptAttr(platform)}
                 className="sr-only"
                 onChange={(e) => {
                   const file = e.target.files?.[0];
@@ -312,7 +492,7 @@ function Uploader({ me, meta, target }: { me: StoreMe; meta: StoreMeta; target: 
                 }}
               />
             </label>
-            <p className="mt-4 text-xs text-fg-subtle">파일을 놓으면 이름·버전·아키텍처·아이콘을 읽어 양식을 채웁니다.</p>
+            <p className="mt-4 text-xs text-fg-subtle">파일을 놓으면 이름·버전·아키텍처·아이콘을 읽어 양식을 채웁니다 (형식에 따라 일부만 읽습니다).</p>
           </>
         )}
       </div>
@@ -322,8 +502,13 @@ function Uploader({ me, meta, target }: { me: StoreMe; meta: StoreMeta; target: 
         </p>
       )}
       <p className="text-xs text-fg-subtle">
-        올려 둔 파일 {formatBytes(usage.bytes_used)} / {formatBytes(limits.user_quota_bytes)} · 24시간 동안 {usage.uploads_24h} / {limits.daily_uploads}번
+        올려 둔 파일 {formatBytes(usage.bytes_used)}
+        {limits.user_quota_bytes !== null && ` / ${formatBytes(limits.user_quota_bytes)}`} · 24시간 동안 {usage.uploads_24h}
+        {limits.daily_uploads !== null && ` / ${limits.daily_uploads}`}번
+        {(limits.user_quota_bytes === null || limits.daily_uploads === null) && " · 운영자는 합계·횟수 한도가 없습니다"}
       </p>
+      {/* 새 앱: 파일을 올리기 전에도 AI 프롬프트·양식을 볼 수 있다. 고른 플랫폼에 맞춘 것이다 (새 버전에는 소개 자료 칸이 없다) */}
+      {!target && !uploading && <ListingKitPreview kind="store" platform={platform} categories={meta.categories} msCategories={meta.listing.ms_categories} />}
     </div>
   );
 }
@@ -331,12 +516,14 @@ function Uploader({ me, meta, target }: { me: StoreMe; meta: StoreMeta; target: 
 // 진행 막대 너비 (인라인 style 을 쓰지 않는다: CSP style-src 'self')
 const PROGRESS = ["w-0", "w-1/10", "w-2/10", "w-3/10", "w-4/10", "w-5/10", "w-6/10", "w-7/10", "w-8/10", "w-9/10", "w-full"];
 
-/** /store/new/ (새 앱) · /store/new/?app=코드 (새 버전) */
+/** /store/new/?platform=android (새 앱, 플랫폼을 고른 채로) · /store/new/?app=코드 (새 버전: 그 앱의 플랫폼) */
 export function StoreUpload() {
   const session = useSession();
   const isClient = useIsClient();
-  const [search] = useLocationSearch();
-  const targetCode = parseAppCode(new URLSearchParams(search).get("app"));
+  const [search, setSearch] = useLocationSearch();
+  const params = new URLSearchParams(search);
+  const targetCode = parseAppCode(params.get("app"));
+  const chosen = parsePlatform(params.get("platform")) ?? DEFAULT_PLATFORM;
   const signedIn = session.status === "signed-in";
   const me = useRemote<StoreMe>(signedIn ? "me" : null);
   const meta = useRemote<StoreMeta>("meta");
@@ -397,5 +584,6 @@ export function StoreUpload() {
     if (target.status === "error") return <ErrorBox error={target.error} title="새 버전을 올릴 앱을 찾지 못했습니다" />;
     if (!target.data.viewer?.owner) return <ErrorBox error={{ ok: false, status: 403, code: "not_owner", message: "내가 올린 앱에만 새 버전을 올릴 수 있습니다." }} />;
   }
-  return <Uploader me={m} meta={meta.data} target={targetCode && target?.status === "ready" ? target.data : null} />;
+  const app = targetCode && target?.status === "ready" ? target.data : null;
+  return <Uploader me={m} meta={meta.data} target={app} platform={app ? platformOf(app) : chosen} onPlatform={(p) => setSearch(`?platform=${p}`)} />;
 }

@@ -10,6 +10,7 @@
 # 처음 한 번은 deploy/README.md §2 의 서버 설정이 필요하다.
 #
 # 환경 변수
+#   JOHNNYSTUDIO_SNAPSHOT_API  빌드할 때 공개 목록을 읽을 API (기본: 운영 API 서비스가 있으면 http://127.0.0.1:8082)
 #   JOHNNYSTUDIO_DEPLOY_BASE   배포 위치 (기본 /opt/johnnystudio)
 #   JOHNNYSTUDIO_KEEP          남길 릴리스 수 (기본 5)
 set -euo pipefail
@@ -29,6 +30,13 @@ die() { echo "✗ $*" >&2; exit 1; }
 
 # 1. 검사 + 출시 빌드(web/out, 초안 제외): 통과하지 못하면 배포하지 않는다
 [[ "${SHOW_DRAFTS:-}" != "1" ]] || die "SHOW_DRAFTS=1 이 켜져 있습니다. 초안이 섞인 빌드는 배포하지 않습니다."
+
+# 빌드할 때 운영 API 의 공개 목록(공식 앱·서비스·영상)을 읽어 HTML 을 미리 채운다 (web/scripts/snapshot-official.mjs, ADR-0031).
+# 운영 API 서비스가 설치돼 있으면 꼭 읽어야 한다 (못 읽으면 작품이 빠진 화면이 나가므로 배포를 멈춘다). 아직 없으면 작품 파일만으로 빌드한다.
+if systemctl cat johnnystudio-api >/dev/null 2>&1; then
+  export JOHNNYSTUDIO_SNAPSHOT_API="${JOHNNYSTUDIO_SNAPSHOT_API:-http://127.0.0.1:8082}"
+  export JOHNNYSTUDIO_SNAPSHOT_REQUIRED=1
+fi
 "$ROOT/scripts/check.sh" || die "검사 실패. 배포를 중단합니다."
 [[ -f "$ROOT/web/out/index.html" ]] || die "web/out/index.html 이 없습니다. 빌드 결과를 확인하세요."
 

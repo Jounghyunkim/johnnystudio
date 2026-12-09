@@ -3,23 +3,56 @@
 import { Search, X } from "lucide-react";
 import { useId, useMemo } from "react";
 
-import { countByType, filterAssets, type LibraryQuery, parseQuery, type TypeFilter, toSearch } from "@/lib/filter";
+import { formatDate } from "@/lib/format";
+import { countByType, filterAssets, groupByType, type LibraryQuery, parseQuery, type TypeFilter, toSearch } from "@/lib/filter";
 import { TYPE_LABELS } from "@/lib/labels";
 import { ASSET_TYPES } from "@/lib/asset-types";
 import type { AssetSummary } from "@/lib/types";
+import { TYPE_STYLE } from "@/lib/type-style";
 import { useLocationSearch } from "@/lib/use-location-search";
 
 import { AssetGrid } from "./asset-card";
+import { DraftBadge, StatusBadge } from "./badges";
+import { SiteCard, SiteGrid, hostOf } from "./site-card";
+import { StarButton } from "./star-button";
 import { cx } from "./ui";
+import { useOfficialAssets } from "./use-official-assets";
+
+/** 웹 서비스: 사이트 화면을 크게 (2026-11-28 사용자 요청). 화면 그림은 Showroom 그림 모음의 첫 장 (lib/library.ts 의 mergeOfficial) */
+function WebServiceCard({ asset: a }: { asset: AssetSummary }) {
+  return (
+    <SiteCard
+      name={a.title}
+      href={a.href}
+      host={hostOf(a.quickAction?.href)}
+      summary={a.summary}
+      shot={a.cover ? { src: a.cover, alt: a.coverAlt ?? `${a.title} 화면` } : undefined}
+      icon={a.icon}
+      meta={
+        <>
+          <StatusBadge status={a.status} />
+          {a.draft && <DraftBadge />}
+          {a.date && <span className="tabular-nums">{formatDate(a.date)}</span>}
+        </>
+      }
+      open={a.quickAction && { href: a.quickAction.href, label: a.quickAction.label, ugc: false }}
+      actions={a.bookmark && <StarButton slug={a.bookmark} title={a.title} />}
+    />
+  );
+}
 
 /**
- * Library 검색·필터. 빌드된 HTML 에는 모든 카드가 들어 있고(검색엔진·JS 꺼진 환경), 브라우저에서 거른다.
+ * Library 검색·필터. 빌드된 HTML 에는 작품 파일의 카드가 모두 들어 있고(검색엔진·JS 꺼진 환경), 브라우저에서 거른다.
+ * 브라우저에서는 Store·Showroom 의 공식 목록을 받아 맞춘다: Library = JohnnyStudio 가 Store·Showroom 에 올린 것 (lib/library.ts, ADR-0015).
  * 검색 상태는 주소(?q=&type=&sort=)에 남아서 공유하거나 새로고침해도 유지된다.
  */
-export function LibraryBrowser({ assets }: { assets: AssetSummary[] }) {
+export function LibraryBrowser({ assets: built }: { assets: AssetSummary[] }) {
   const [search, setSearch] = useLocationSearch();
   const query = useMemo(() => parseQuery(search), [search]);
+  // 공식 목록에 맞춘 카드. 받지 못한 쪽(불러오는 중·오류)은 작품 파일의 카드를 그대로 쓴다 (홈의 개수도 같은 훅)
+  const assets = useOfficialAssets(built);
   const results = useMemo(() => filterAssets(assets, query), [assets, query]);
+  const groups = useMemo(() => groupByType(results), [results]);
   const counts = useMemo(() => countByType(assets, query.q), [assets, query.q]);
   const searchId = useId();
   const sortId = useId();
@@ -96,7 +129,32 @@ export function LibraryBrowser({ assets }: { assets: AssetSummary[] }) {
       </p>
 
       {results.length > 0 ? (
-        <AssetGrid assets={results} />
+        // 유형(카테고리)마다 칸을 나누고, 칸 사이에 가로 점선 (2026-11-26 사용자 요청). 카드 제목은 칸 제목(h2) 아래라 h3
+        <div>
+          {groups.map((g, i) => {
+            const { icon: Icon, ink } = TYPE_STYLE[g.type];
+            return (
+              <section key={g.type} aria-labelledby={`library-${g.type}`} className={cx(i > 0 && "mt-12 border-t border-dashed border-line-strong pt-10")}>
+                <h2 id={`library-${g.type}`} className="mb-5 flex items-center gap-2 text-lg font-semibold tracking-tight text-fg">
+                  <Icon aria-hidden="true" className={cx("size-5", ink)} />
+                  {TYPE_LABELS[g.type]}
+                  <span className="text-sm font-normal tabular-nums text-fg-subtle">{g.assets.length}</span>
+                </h2>
+                {g.type === "web-app" ? (
+                  <SiteGrid>
+                    {g.assets.map((a) => (
+                      <li key={a.slug}>
+                        <WebServiceCard asset={a} />
+                      </li>
+                    ))}
+                  </SiteGrid>
+                ) : (
+                  <AssetGrid assets={g.assets} columns={4} />
+                )}
+              </section>
+            );
+          })}
+        </div>
       ) : (
         <div className="rounded-card border border-dashed border-line-strong px-6 py-16 text-center">
           <p className="font-semibold text-fg">찾는 작품이 없습니다</p>

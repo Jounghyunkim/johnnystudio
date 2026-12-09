@@ -3,11 +3,12 @@ title: WLT
 type: desktop-app
 summary: 로컬 셸과 SSH 서버를 탭과 분할 화면으로 함께 쓰는 Windows용 경량 터미널. SFTP 파일 탐색기, 서버 파일 편집, 폴더 검색, 포트 포워딩, 세션 복귀를 한 창에서 처리합니다.
 status: live
-date: 2026-11-16
+date: 2026-10-29
 tags: [개발 도구, 데스크톱, SSH]
 icon: /media/wlt/icon.png
 requirements: Windows 10/11 (x64), WebView2 런타임 (없으면 설치 중에 자동으로 내려받습니다)
 microsoftStore: https://apps.microsoft.com/detail/9MXKWPH0PCN1?hl=ko-kr&gl=KR
+storeApp: qec2P95d
 downloads:
   - label: Windows 설치 파일 (x64)
     file: /files/wlt/WLT_0.3.2_x64-setup.exe

@@ -8,29 +8,49 @@ from __future__ import annotations
 import logging
 import re
 import unicodedata
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from ..config import Settings
 from ..db import Database, User, utcnow
+from ..listing import page_out, remove_gallery, search_text
 from .files import StoreDirs, remove
-from .models import CATEGORIES, StoreApp, StorePublisher, StoreRelease, StoreReport, StoreUpload
+from .models import (
+    CATEGORIES,
+    PLATFORMS,
+    StoreApp,
+    StoreAppDate,
+    StoreAppInstall,
+    StoreAppPage,
+    StoreAppPlatform,
+    StorePublisher,
+    StoreRelease,
+    StoreReport,
+    StoreUpload,
+)
 from .scan import scan_file
 
 log = logging.getLogger("johnnystudio.store")
 
 # Store·Showroom 이용약관 판. 약관(content/pages/store-terms.md)을 고칠 때마다 바꾼다. 바꾸면 올리는 회원이 다시 동의한다.
-# 날짜(약관의 updated)를 쓰고, 같은 날 다시 고치면 .2 처럼 붙인다 (2026-11-24.2: Showroom 조항, .3: 운영자가 앱 정보를 고친다)
-TERMS_VERSION = "2026-11-24.3"
+# 날짜(약관의 updated)를 쓰고, 같은 날 다시 고치면 .2 처럼 붙인다 (2026-11-24.2: Showroom 조항, .3: 운영자가 앱 정보를 고친다, 2026-11-26: 소개 자료·서비스 주소까지,
+# 2026-11-30: 앱 파일 형식을 플랫폼별로 (Android·macOS·Linux, ADR-0020))
+TERMS_VERSION = "2026-12-05"
+# 표시 이름만 정하고 약관에는 아직 동의하지 않은 회원의 terms_version (ADR-0033: 가입할 때 표시 이름을 받는다)
+NO_TERMS = ""
 UPLOAD_TTL = timedelta(hours=24)
 # 하루 업로드 횟수를 세려고, 다 쓴 업로드 기록도 이틀 동안 남긴다
 USED_UPLOAD_RETENTION = timedelta(days=2)
 # 처리한 신고는 1년 뒤 지운다 [확인 필요: 보관 기간]
 REPORT_RETENTION = timedelta(days=365)
 MB = 1024 * 1024
+# 게시물의 날짜 (ADR-0034)는 한국 날짜다: myStory 의 다른 날짜(작품 파일·영상)가 한국 날짜라서 맞춘다. 한국은 서머타임이 없다
+KST = timezone(timedelta(hours=9))
+DATE_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+DATE_MIN = date(1970, 1, 1)
 
 
 def dirs(settings: Settings) -> StoreDirs:
@@ -41,8 +61,69 @@ def is_admin(settings: Settings, user: User | None) -> bool:
     return user is not None and user.email.lower() in settings.store_admins
 
 
+def official_ids(db: Session, settings: Settings) -> set[str]:
+    """운영자 계정(JOHNNYSTUDIO_STORE_ADMINS)의 회원 ID. 이 계정이 올린 앱·서비스는 '공식'이다 (ADR-0014)"""
+    if not settings.store_admins:
+        return set()
+    return set(db.scalars(select(User.id).where(func.lower(User.email).in_(sorted(settings.store_admins)))))
+
+
+def is_official(db: Session, settings: Settings, owner_id: str) -> bool:
+    return owner_id in official_ids(db, settings)
+
+
 def iso(value: datetime | None) -> str | None:
     return value.isoformat() if value else None
+
+
+# ── 게시물의 날짜 (ADR-0034. Showroom 도 함께 쓴다) ──
+
+
+def local_day(value: datetime) -> date:
+    """시각 → 한국 날짜 (등록한 날을 날짜의 처음 값으로 쓸 때)"""
+    return value.astimezone(KST).date()
+
+
+def clean_date(raw: str, now: datetime) -> date | None:
+    """'2026-12-07' → 날짜. 모양이 다르거나, 없는 날이거나, 1970년보다 앞이거나, 내일보다 뒤면 None.
+
+    내일까지 받는 것은 한국보다 시각이 빠른 곳에서 올리는 회원 때문이다 (그곳의 오늘이 한국의 내일일 수 있다).
+    """
+    if not DATE_PATTERN.match(raw):
+        return None
+    try:
+        day = date.fromisoformat(raw)
+    except ValueError:
+        return None
+    return day if DATE_MIN <= day <= local_day(now) + timedelta(days=1) else None
+
+
+def app_date(app: StoreApp) -> date:
+    """앱의 날짜: 올린 사람이 정한 날, 없으면(날짜를 받기 전에 올린 앱) 등록한 날"""
+    return app.dated.app_date if app.dated is not None else local_day(app.created_at)
+
+
+def set_app_date(app: StoreApp, day: date) -> None:
+    if app.dated is None:
+        app.dated = StoreAppDate(app_date=day)
+    else:
+        app.dated.app_date = day
+
+
+def set_app_install(app: StoreApp, method: str) -> None:
+    """설치 방식 (ADR-0035). 값 검사는 router 의 _install 이 한다"""
+    if app.installing is None:
+        app.installing = StoreAppInstall(method=method)
+    else:
+        app.installing.method = method
+
+
+def date_out(day: date, chosen: bool) -> dict[str, Any]:
+    """응답의 날짜 칸. date_set: 올린 사람이 정한 날짜인가 (false 면 등록한 날로 채운 값).
+
+    웹의 myStory 는 작품 파일과 이어진 앱·서비스의 날짜를 date_set 일 때만 이 값으로 바꾼다 (그 전에는 작품 파일의 날짜)
+    """
+    return {"date": day.isoformat(), "date_set": chosen}
 
 
 # ── 입력 정리 ──
@@ -87,6 +168,10 @@ def download_path(app: StoreApp, r: StoreRelease) -> str:
     return f"/api/store/apps/{app.code}/releases/{r.id}/download"
 
 
+def platform_out(app: StoreApp) -> dict[str, str]:
+    return {"platform": app.platform, "platform_label": PLATFORMS.get(app.platform, app.platform)}
+
+
 def release_out(r: StoreRelease, private: bool, files_origin: str = "") -> dict[str, Any]:
     meta = r.meta or {}
     path = download_path(r.app, r)
@@ -102,10 +187,15 @@ def release_out(r: StoreRelease, private: bool, files_origin: str = "") -> dict[
         "file_type": r.file_type,
         "arch": r.arch,
         "signed": r.signed,
+        # 서명을 확인할 수 있는 형식인가 (dmg·AppImage·tar 는 확인하지 않는다). 예전 버전(Windows)은 모두 확인했다
+        "signed_known": bool(meta.get("signed_known", True)),
         "is_installer": bool(meta.get("is_installer")),
         "inner_path": meta.get("inner_path") or "",
         "company_name": meta.get("company_name") or "",
         "legal_copyright": meta.get("legal_copyright") or "",
+        # 패키지 이름 (Android applicationId · macOS 번들 ID · deb·rpm 패키지)과 최소 환경 (Android 8.0 이상 등)
+        "bundle_id": meta.get("bundle_id") or "",
+        "min_os": meta.get("min_os") or "",
         "scan": {"status": r.scan_status, "engine": r.scan_engine, "checked_at": iso(r.scanned_at)},
         "created_at": iso(r.created_at),
     }
@@ -122,11 +212,19 @@ def release_out(r: StoreRelease, private: bool, files_origin: str = "") -> dict[
 
 
 def app_out(
-    app: StoreApp, publisher: StorePublisher | None, *, private: bool, owner: User | None = None, files_origin: str = ""
+    app: StoreApp,
+    publisher: StorePublisher | None,
+    *,
+    private: bool,
+    owner: User | None = None,
+    files_origin: str = "",
+    official: bool = False,
 ) -> dict[str, Any]:
     releases = releases_newest_first(app) if private else public_releases(app)
     out: dict[str, Any] = {
         "code": app.code,
+        "official": official,
+        **platform_out(app),
         "name": app.name,
         "summary": app.summary,
         "description": app.description,
@@ -134,9 +232,13 @@ def app_out(
         "category_label": CATEGORIES.get(app.category, "기타"),
         "publisher": publisher.display_name if publisher else "",
         "has_icon": app.has_icon,
+        **date_out(app_date(app), app.dated is not None),
+        # 설치 방식 (ADR-0035): 앱 화면의 버전 칸이 이 값에 맞는 설치 안내를 보여 준다
+        "install": app.install,
         "published_at": iso(app.published_at),
         "updated_at": iso(app.updated_at),
         "releases": [release_out(r, private, files_origin) for r in releases],
+        "page": page_out(app.page.data if app.page else None),
     }
     if private:
         out |= {
@@ -156,10 +258,12 @@ def app_out(
     return out
 
 
-def card_out(app: StoreApp, publisher: StorePublisher | None) -> dict[str, Any]:
+def card_out(app: StoreApp, publisher: StorePublisher | None, *, official: bool = False) -> dict[str, Any]:
     latest = public_releases(app)[0]
     return {
         "code": app.code,
+        "official": official,
+        **platform_out(app),
         "name": app.name,
         "summary": app.summary,
         "category": app.category,
@@ -170,6 +274,10 @@ def card_out(app: StoreApp, publisher: StorePublisher | None) -> dict[str, Any]:
         "arch": latest.arch,
         "size": latest.size,
         "updated_at": iso(latest.reviewed_at or latest.created_at),
+        # 앱의 날짜: myStory(Life Log)가 공식 앱을 이 날짜에 놓는다 (ADR-0034)
+        **date_out(app_date(app), app.dated is not None),
+        # 처음 공개한 때: 같은 날짜의 기록끼리 앞뒤를 가린다 (날짜를 받기 전에는 이 날이 Life Log 의 날짜였다, ADR-0022)
+        "published_at": iso(app.published_at),
     }
 
 
@@ -180,7 +288,8 @@ def publisher_out(p: StorePublisher | None) -> dict[str, Any] | None:
         "display_name": p.display_name,
         "terms_version": p.terms_version,
         "terms_current": p.terms_version == TERMS_VERSION,
-        "agreed_at": iso(p.agreed_at),
+        # 약관에 동의한 적이 없으면 null (agreed_at 열에는 만든 시각이 들어 있다)
+        "agreed_at": iso(p.agreed_at) if p.terms_version != NO_TERMS else None,
         "blocked": p.blocked_at is not None,
         "blocked_reason": p.blocked_reason,
     }
@@ -210,11 +319,17 @@ def usage(db: Session, user_id: str, now: datetime) -> dict[str, int]:
     return {"bytes_used": int(stored or 0) + int(waiting or 0), "uploads_24h": int(today or 0)}
 
 
-def limits_out(settings: Settings) -> dict[str, int]:
+def limits_out(settings: Settings, user: User | None = None) -> dict[str, int | None]:
+    """올리기 한도. 운영자에게는 올려 둔 파일 합계와 24시간 횟수 한도가 없다 (None).
+
+    파일 하나의 크기는 운영자도 같다: ClamAV 가 이 크기까지만 검사한다 (scan_file 의 --max-filesize).
+    user 없이 부르면 회원의 한도다 (/meta, 설정 화면).
+    """
+    unlimited = is_admin(settings, user)
     return {
         "file_max_bytes": settings.store_file_max_mb * MB,
-        "user_quota_bytes": settings.store_user_quota_mb * MB,
-        "daily_uploads": settings.store_daily_uploads,
+        "user_quota_bytes": None if unlimited else settings.store_user_quota_mb * MB,
+        "daily_uploads": None if unlimited else settings.store_daily_uploads,
     }
 
 
@@ -240,6 +355,17 @@ def delete_app_files(settings: Settings, app: StoreApp) -> None:
     for r in app.releases:
         remove(d.release_file(r.storage_key))
     remove(d.app_icon(app.code))
+    remove_gallery(settings, "store", app.code)
+
+
+def set_page(app: StoreApp, data: dict[str, Any], now: datetime) -> None:
+    """소개 자료를 바꾼다 (JSON 은 새 dict 로 넣어야 바뀐 것으로 친다)"""
+    if app.page is None:
+        app.page = StoreAppPage(data=data, search_text=search_text(data), updated_at=now)
+    else:
+        app.page.data = dict(data)
+        app.page.search_text = search_text(data)
+        app.page.updated_at = now
 
 
 def purge_expired(db: Session, settings: Settings, now: datetime) -> None:
@@ -273,6 +399,10 @@ def purge_user(db: Session, settings: Settings, user_id: str) -> None:
     if app_ids:
         db.execute(update(StoreReport).where(StoreReport.app_id.in_(app_ids)).values(app_id=None))
         db.execute(delete(StoreRelease).where(StoreRelease.app_id.in_(app_ids)))
+        db.execute(delete(StoreAppPage).where(StoreAppPage.app_id.in_(app_ids)))
+        db.execute(delete(StoreAppPlatform).where(StoreAppPlatform.app_id.in_(app_ids)))
+        db.execute(delete(StoreAppDate).where(StoreAppDate.app_id.in_(app_ids)))
+        db.execute(delete(StoreAppInstall).where(StoreAppInstall.app_id.in_(app_ids)))
         db.execute(delete(StoreApp).where(StoreApp.id.in_(app_ids)))
     db.execute(delete(StoreUpload).where(StoreUpload.user_id == user_id))
     db.execute(update(StoreReport).where(StoreReport.reporter_id == user_id).values(reporter_id=None))

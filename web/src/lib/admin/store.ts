@@ -230,7 +230,7 @@ export function createAdminStore(paths: AdminPaths) {
     };
     const log = read("lifelog.yaml");
     if (Array.isArray(log)) {
-      for (const e of log as Array<Record<string, unknown>>) add(e?.asset, `Life Log: ${asString(e?.date) ?? ""} ${asString(e?.title) ?? ""}`.trim());
+      for (const e of log as Array<Record<string, unknown>>) add(e?.asset, `myStory: ${asString(e?.date) ?? ""} ${asString(e?.title) ?? ""}`.trim());
     }
     const profile = read("profile.yaml") as { services?: Array<Record<string, unknown>> } | null;
     for (const s of profile?.services ?? []) {
@@ -261,7 +261,8 @@ export function createAdminStore(paths: AdminPaths) {
       // 아이콘은 작고 투명 배경이 흔해서 png 도 괜찮다
       if (!p.endsWith(".webp") && p !== asset.icon) warnings.push(`${p}: webp 가 아니다 (CONTENT_GUIDE §3)`);
     }
-    const downloads = asset.type === "desktop-app" ? asset.downloads : asset.type === "web-package" && asset.download ? [asset.download] : [];
+    const downloads =
+      asset.type === "desktop-app" || asset.type === "android-app" ? asset.downloads : asset.type === "web-package" && asset.download ? [asset.download] : [];
     for (const d of downloads) {
       if (!d.file.startsWith("/files/")) continue;
       if (!fs.existsSync(path.join(paths.filesDir, d.file.slice("/files/".length)))) {

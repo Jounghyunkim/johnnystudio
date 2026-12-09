@@ -37,6 +37,20 @@ const MicrosoftStoreUrl = HttpUrl.refine((v) => {
   return u.protocol === "https:" && u.hostname === "apps.microsoft.com" && /^\/detail\/[0-9A-Za-z]{12}\/?$/.test(u.pathname);
 }, "Microsoft Store 앱 주소(https://apps.microsoft.com/detail/<제품 ID>)를 쓴다");
 
+/** Google Play 앱 주소: https://play.google.com/store/apps/details?id=<패키지 이름>[&hl=…] */
+const GooglePlayUrl = HttpUrl.refine((v) => {
+  const u = new URL(v);
+  return (
+    u.protocol === "https:" &&
+    u.hostname === "play.google.com" &&
+    u.pathname === "/store/apps/details" &&
+    /^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+$/.test(u.searchParams.get("id") ?? "")
+  );
+}, "Google Play 앱 주소(https://play.google.com/store/apps/details?id=<패키지 이름>)를 쓴다");
+
+/** Store 앱·Showroom 서비스 코드 (DB 의 code, 영문·숫자 4~12자). ADR-0014: 공식 앱·서비스를 DB 로 옮긴 작품에 붙는다 */
+const StoreCode = z.string().regex(/^[0-9A-Za-z]{4,12}$/, "Store·Showroom 코드는 영문·숫자 4~12자다");
+
 const YoutubeId = z.string().regex(/^[A-Za-z0-9_-]{11}$/, "YouTube 영상 ID 는 11자다 (watch?v= 뒤의 값)");
 
 const Photo = z.strictObject({
@@ -52,7 +66,8 @@ const Link = z.strictObject({
 });
 export type Link = z.infer<typeof Link>;
 
-export const OS_LIST = ["windows", "macos", "linux"] as const;
+/** android 는 안드로이드 앱의 APK 에만 쓴다 */
+export const OS_LIST = ["windows", "macos", "linux", "android"] as const;
 
 const Download = z.strictObject({
   label: z.string().min(1),
@@ -92,7 +107,13 @@ const base = {
 };
 
 export const AssetFrontmatter = z.discriminatedUnion("type", [
-  z.strictObject({ ...base, type: z.literal("web-app"), url: HttpUrl.optional() }),
+  z.strictObject({
+    ...base,
+    type: z.literal("web-app"),
+    url: HttpUrl.optional(),
+    /** Showroom DB 로 옮긴 서비스의 코드 (ADR-0014). 있으면 Showroom 목록은 DB 의 것을 보이고, Library 상세에서 Showroom 소개로 잇는다 */
+    showroomService: StoreCode.optional(),
+  }),
   z.strictObject({
     ...base,
     type: z.literal("desktop-app"),
@@ -100,6 +121,21 @@ export const AssetFrontmatter = z.discriminatedUnion("type", [
     requirements: z.string().optional(),
     /** Microsoft Store 에도 올렸으면 그 주소. 다운로드 패널과 Library·Store 카드에 'Microsoft Store' 버튼이 생긴다 */
     microsoftStore: MicrosoftStoreUrl.optional(),
+    /**
+     * Store DB 로 옮긴 앱의 코드 (ADR-0014). 있으면 설치 파일·버전은 Store 가 원본이다:
+     * Library 상세는 downloads 대신 'Store에서 내려받기'를 보이고, downloads 는 DB 를 새로 채울 때(scripts/import-official.sh)의 처음 버전으로만 쓴다
+     */
+    storeApp: StoreCode.optional(),
+  }),
+  z.strictObject({
+    ...base,
+    type: z.literal("android-app"),
+    /** APK 파일 (os: [android]). Google Play 에만 있으면 비워 둔다 */
+    downloads: z.array(Download).default([]),
+    /** 예: Android 8.0 이상 */
+    requirements: z.string().optional(),
+    /** Google Play 에 올렸으면 그 주소. 상세와 카드에 'Google Play' 버튼이 생긴다 */
+    googlePlay: GooglePlayUrl.optional(),
   }),
   z.strictObject({
     ...base,
@@ -178,10 +214,21 @@ export const Profile = z.strictObject({
     email: z.email().optional(),
     note: z.string().optional(),
   }),
+  /** 운영자 소개 (About 의 '만드는 사람'). 없으면 "소개 글을 준비하고 있습니다"와 연락처만 보인다 */
+  owner: z
+    .strictObject({
+      name: z.string().min(1),
+      intro: z.string().min(1),
+    })
+    .optional(),
   links: z.array(Link).default([]),
+  /** 바깥 블로그 주소. Library 페이지 머리글의 Blog 탭과 바닥글에 새 탭으로 열린다 (ADR-0018 · ADR-0027). 없으면 메뉴에서 뺀다 */
+  blog: HttpUrl.optional(),
   /** 홈(랜딩) 페이지 문구. 사이트 안 주소는 / 로 시작한다 */
   landing: z.strictObject({
     eyebrow: z.string().min(1),
+    /** 히어로의 큰 제목. 한 줄 정의(tagline)는 바닥글·About 에 그대로 쓴다 */
+    greeting: z.string().min(1),
     steps: z
       .array(
         z.strictObject({

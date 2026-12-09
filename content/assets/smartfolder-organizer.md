@@ -3,10 +3,11 @@ title: SmartFolder Organizer
 type: desktop-app
 summary: Downloads 같은 지저분한 폴더를 스캔해 중복 파일을 제거하고 분류 · 날짜 · 비슷한 이름 · 사용자 규칙으로 정리합니다. 미리보기로 확인한 뒤에만 실행되고, 한 번에 되돌릴 수 있습니다.
 status: live
-date: 2026-11-16
+date: 2026-11-08
 tags: [유틸리티, 데스크톱]
 icon: /media/smartfolder-organizer/icon.png
 requirements: Windows 10/11 (x64), WebView2 런타임 (없으면 설치 중에 자동으로 내려받습니다)
+storeApp: 4SCF2e4Z
 downloads:
   - label: Windows 설치 파일 (x64)
     file: /files/smartfolder-organizer/SmartFolder-Organizer_0.1.0_x64-setup.exe

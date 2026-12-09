@@ -141,7 +141,7 @@ describe("공개·초안·삭제", () => {
 
     await store.create({ slug: "referenced", type: "article", title: "참조됨" });
     const err = await rejects(store.remove("referenced"), 409, "referenced");
-    expect(err.body.references).toEqual(["Life Log: 2026-01-01 시작", "서비스: 웹 개발"]);
+    expect(err.body.references).toEqual(["myStory: 2026-01-01 시작", "서비스: 웹 개발"]);
   });
 
   it("초안을 지우면 본문과 이미지 폴더를 휴지통으로 옮긴다", async () => {

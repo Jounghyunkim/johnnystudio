@@ -224,3 +224,124 @@ describe("Microsoft Store 주소 (desktop-app 의 microsoftStore)", () => {
     expect(toSummary({ ...asset, microsoftStore: undefined }).quickAction).toBeUndefined();
   });
 });
+
+describe("안드로이드 앱 (android-app, 2026-11-27 사용자 요청)", () => {
+  const PLAY = "https://play.google.com/store/apps/details?id=com.johnnystudio.app";
+  const android = (fields: Record<string, unknown>) =>
+    AssetFrontmatter.safeParse({ title: "t", type: "android-app", summary: "t", status: "live", ...fields }).success;
+  const asset = {
+    slug: "t", html: "", title: "t", summary: "t", status: "live" as const, date: "2026", tags: [], featured: false, draft: false, links: [],
+    type: "android-app" as const, downloads: [],
+  };
+  const apk = { label: "Android APK", file: "/files/t/t-1.0.apk", version: "1.0", os: ["android" as const], size: 1, signed: true, sha256: "a".repeat(64) };
+
+  it("Google Play 주소는 play.google.com 의 앱 상세(id=패키지 이름)만 받는다", () => {
+    expect(android({ googlePlay: PLAY })).toBe(true);
+    expect(android({ googlePlay: `${PLAY}&hl=ko` })).toBe(true);
+    expect(android({ googlePlay: PLAY.replace("https:", "http:") })).toBe(false);
+    expect(android({ googlePlay: "https://play.google.com.evil.example/store/apps/details?id=com.a.b" })).toBe(false);
+    expect(android({ googlePlay: "https://play.google.com/store/search?q=johnny" })).toBe(false);
+    expect(android({ googlePlay: "https://play.google.com/store/apps/details?id=noperiod" })).toBe(false);
+    expect(AssetFrontmatter.safeParse({ title: "t", type: "desktop-app", summary: "t", status: "live", googlePlay: PLAY }).success).toBe(false);
+  });
+
+  it("APK 는 os: [android] 로 받는다", () => {
+    expect(android({ downloads: [apk] })).toBe(true);
+  });
+
+  it("공개하려면 Google Play 주소나 APK 가 있어야 하고, APK 는 크기·체크섬이 있어야 한다", () => {
+    expect(missingFields(asset)).toEqual(["googlePlay 또는 downloads"]);
+    expect(missingFields({ ...asset, googlePlay: PLAY })).toEqual([]);
+    expect(missingFields({ ...asset, downloads: [apk] })).toEqual([]);
+    expect(missingFields({ ...asset, downloads: [{ ...apk, size: undefined, sha256: "0".repeat(64) }] })).toEqual(["downloads.0.size", "downloads.0.sha256"]);
+  });
+
+  it("카드에 'Google Play' 바로가기가 생기고, 상세는 Library 에 있다", () => {
+    const s = toSummary({ ...asset, googlePlay: PLAY });
+    expect(s.quickAction).toEqual({ label: "Google Play", href: PLAY });
+    expect(s.href).toBe("/library/t/");
+    expect(toSummary(asset).quickAction).toBeUndefined();
+  });
+});
+
+describe("Store·Showroom DB 로 옮긴 작품 (storeApp·showroomService, ADR-0014)", () => {
+  const parse = (data: Record<string, unknown>) => AssetFrontmatter.safeParse({ title: "t", summary: "t", status: "live", ...data }).success;
+
+  it("코드는 영문·숫자 4~12자이고, 앱은 storeApp, 웹 서비스는 showroomService 만 받는다", () => {
+    expect(parse({ type: "desktop-app", storeApp: "Ab12Cd34" })).toBe(true);
+    expect(parse({ type: "desktop-app", storeApp: "ab-12" })).toBe(false);
+    expect(parse({ type: "desktop-app", storeApp: "abc" })).toBe(false);
+    expect(parse({ type: "web-app", showroomService: "Xy98Zw76" })).toBe(true);
+    expect(parse({ type: "web-app", storeApp: "Ab12Cd34" })).toBe(false);
+    expect(parse({ type: "desktop-app", showroomService: "Ab12Cd34" })).toBe(false);
+  });
+
+  it("옮긴 작품은 Store·Showroom 목록에 content 의 '공식'으로 다시 합쳐지지 않는다 (DB 의 것이 보인다)", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "js-official-"));
+    fs.mkdirSync(path.join(dir, "assets"));
+    const app = (slug: string, extra: string) =>
+      `---\ntitle: ${slug}\ntype: desktop-app\nsummary: t\nstatus: live\ndate: 2026-01-01\n${extra}downloads:\n  - label: Windows\n    file: /files/${slug}/a.exe\n    version: 1.0.0\n    os: [windows]\n---\n본문\n`;
+    fs.writeFileSync(path.join(dir, "assets", "kept.md"), app("kept", ""));
+    fs.writeFileSync(path.join(dir, "assets", "moved.md"), app("moved", "storeApp: Ab12Cd34\n"));
+    fs.writeFileSync(path.join(dir, "assets", "web.md"), "---\ntitle: web\ntype: web-app\nsummary: t\nstatus: live\nurl: https://a.example\nshowroomService: Xy98Zw76\n---\n");
+    const prev = process.env.CONTENT_DIR;
+    process.env.CONTENT_DIR = dir;
+    try {
+      const { vi } = await import("vitest");
+      vi.resetModules(); // CONTENT_DIR 은 모듈을 읽을 때 정해진다 (위 '개발 서버 캐시' 시험과 같다)
+      const { getOfficialStoreApps, getOfficialShowroomServices } = await import("./content");
+      expect(getOfficialStoreApps().map((a) => a.slug)).toEqual(["kept"]);
+      expect(getOfficialShowroomServices()).toEqual([]);
+    } finally {
+      if (prev === undefined) delete process.env.CONTENT_DIR;
+      else process.env.CONTENT_DIR = prev;
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("Library = JohnnyStudio 가 Store·Showroom 에 올린 것 (ADR-0015, 2026-11-27 사용자 요청)", () => {
+  const read = (file: string) => fs.readFileSync(path.join(process.cwd(), file), "utf8");
+
+  it("Library 화면은 Store·Showroom 의 공식 목록(official=true)만 부른다 (회원 앱·서비스는 Store·Showroom 에만)", () => {
+    // 부르는 곳은 Library 와 홈의 개수가 함께 쓰는 훅 하나다 (2026-11-29, 두 화면의 개수를 같게)
+    const hook = read("src/components/use-official-assets.ts");
+    expect(hook).toMatch(/storeApi\.list\(OFFICIAL_SEARCH\)/);
+    expect(hook).toMatch(/showroomApi\.list\(OFFICIAL_SEARCH\)/);
+    expect(hook.match(/Api\.list\(/g)).toHaveLength(2);
+    for (const file of ["src/components/library-browser.tsx", "src/components/type-board.tsx"]) {
+      expect([file, /useOfficialAssets\(/.test(read(file)), /Api\.list\(/.test(read(file))]).toEqual([file, true, false]);
+    }
+    // Life Log(페이지·홈의 '최근 기록')도 같은 목록을 받아 Store·Showroom 에만 올린 공식 앱·서비스를 더한다 (ADR-0022, 2026-12-01)
+    const lifeLog = read("src/components/life-log-timeline.tsx");
+    expect([/useOfficialLists\(/.test(lifeLog), /(store|showroom)Api\.list/.test(lifeLog)]).toEqual([true, false]);
+    // 영상은 영상 화면과 같은 목록·캐시. Library·홈의 개수도 같은 훅으로 받는다 (ADR-0026, 2026-12-04)
+    expect(hook).toMatch(/loadRemote\(VIDEO_LIST_KEY, storyApi\.list\)/);
+    expect([/useStoryVideos\(/.test(lifeLog), /storyApi\.list/.test(lifeLog)]).toEqual([true, false]);
+    // 홈의 '영상' 개수는 Library 와 같은 목록에서 센다 (따로 /api/story/count 를 더하면 두 번 센다)
+    expect(read("src/components/type-board.tsx")).not.toMatch(/story:count|storyApi/);
+    for (const file of ["src/app/history/page.tsx", "src/app/page.tsx"]) {
+      expect([file, /<LifeLogTimeline\b/.test(read(file)), /<Timeline\b/.test(read(file))]).toEqual([file, true, false]);
+    }
+    expect(read("src/lib/library.ts")).toMatch(/export const OFFICIAL_SEARCH = "\?official=true";/);
+    for (const file of ["src/app/library/page.tsx", "src/components/asset-card.tsx", "src/lib/filter.ts"]) {
+      expect([file, /@\/lib\/(store|showroom)["']/.test(read(file))]).toEqual([file, false]);
+    }
+  });
+
+  it("Store·Showroom 으로 옮긴 작품은 누르면 그 화면으로 간다 (Library 상세를 따로 두지 않는다)", () => {
+    for (const a of assets.filter((x) => !x.draft)) {
+      const s = toSummary(a);
+      if (a.type === "desktop-app" && a.storeApp) expect([a.slug, s.href]).toEqual([a.slug, `/store/app/?id=${a.storeApp}`]);
+      else if (a.type === "web-app" && a.showroomService) expect([a.slug, s.href]).toEqual([a.slug, `/showroom/service/?id=${a.showroomService}`]);
+      else expect([a.slug, s.href]).toEqual([a.slug, `/library/${a.slug}/`]);
+      expect(s.bookmark).toBe(a.slug); // 즐겨찾기는 어디서 눌러도 slug (Store·Showroom 화면은 getLibrarySlugs 로 받는다)
+    }
+  });
+
+  it("Library 상세는 옮긴 작품을 Store·Showroom 화면으로 넘겨 준다", () => {
+    const page = read("src/app/library/[slug]/page.tsx");
+    expect(page).toMatch(/if \(summary\.storeApp \|\| summary\.showroomService\) return <MovedNotice /);
+    expect(page).toMatch(/<meta httpEquiv="refresh" content=\{`0;url=\$\{href\}`\} \/>/);
+  });
+});

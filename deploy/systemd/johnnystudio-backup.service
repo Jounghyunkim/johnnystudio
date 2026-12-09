@@ -1,0 +1,19 @@
+# JohnnyStudio 백업 (deploy/backup.sh): DB 덤프 + 올린 파일 사본. johnnystudio-backup.timer 가 하루 한 번 부른다.
+# 설치: deploy/README.md §3-12
+[Unit]
+Description=JohnnyStudio backup (pg_dump + uploaded files)
+After=postgresql.service
+
+[Service]
+Type=oneshot
+User=jounghyun-kim
+Group=jounghyun-kim
+ExecStart=/home/jounghyun-kim/workspace/JohnnyStudio/deploy/backup.sh
+Nice=10
+IOSchedulingClass=idle
+
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/opt/johnnystudio/backups
+PrivateTmp=true

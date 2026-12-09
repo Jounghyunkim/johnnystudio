@@ -1,6 +1,8 @@
 """Store 테이블. db.py 의 Base 를 함께 써서 시작할 때 create_all 로 만든다.
 
 - 기존 users 테이블에는 열을 더하지 않는다. 회원의 Store 정보(표시 이름·약관 동의·차단)는 store_publishers 에 둔다.
+- 운영 DB 가 생긴 뒤로는 있는 테이블에 열을 더하지 않는다 (시작할 때 스키마가 다르면 멈춘다, db.ensure_schema).
+  새로 받는 값은 새 테이블에 둔다: 소개 자료(store_app_pages) · 플랫폼(store_app_platforms) · 날짜(store_app_dates) · 설치 방식(store_app_installs).
 - 상태 값은 문자열이다 (enum 타입 없이 두 DB 에서 똑같이 동작하게).
 - 회원이 탈퇴하면 그 회원의 앱·버전·업로드가 함께 지워진다 (외래 키 CASCADE + files.purge_user 가 파일을 지운다).
   신고는 처리 기록으로 남기고 신고자·앱 연결만 끊는다 (SET NULL).
@@ -9,10 +11,10 @@
 from __future__ import annotations
 
 import secrets
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
-from sqlalchemy import JSON, BigInteger, Boolean, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import JSON, BigInteger, Boolean, Date, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from ..db import Base, UTCDateTime, utcnow
@@ -26,6 +28,25 @@ SCAN_STATUSES = ("queued", "scanning", "clean", "infected", "error", "skipped")
 # 업로드: 받는 중 → 분석까지 끝남 → 버전으로 씀
 UPLOAD_STATUSES = ("receiving", "ready", "used")
 REPORT_STATUSES = ("open", "actioned", "dismissed")
+
+# 앱이 도는 곳 (ADR-0020, 메뉴 Store ▾ 의 순서). 받는 형식은 analyze.PLATFORM_EXTENSIONS.
+# 앱 하나는 플랫폼 하나다 (같은 앱의 macOS 판은 앱을 하나 더 올린다)
+PLATFORMS: dict[str, str] = {"windows": "Windows", "android": "Android", "macos": "macOS", "linux": "Linux"}
+# 플랫폼 기록이 없는 앱 (플랫폼을 나누기 전에 올린 앱은 모두 Windows 다)
+DEFAULT_PLATFORM = "windows"
+
+# 설치 방식 (ADR-0035): 앱 화면의 버전 칸이 이 값에 맞는 설치 안내를 보여 준다. 안내문은 웹(lib/store-platforms.ts)에 있다.
+# device: 그 기기에서 파일을 열어 설치한다 · adb: PC 에 내려받아 USB 로 이은 Android 기기에 adb install 로 설치한다
+INSTALL_METHODS = ("device", "adb")
+# 기록이 없는 앱 (설치 방식을 받기 전에 올린 앱)
+DEFAULT_INSTALL = "device"
+# 플랫폼마다 고를 수 있는 설치 방식 (웹 lib/store-platforms.ts 의 PLATFORM_INSTALLS 와 같아야 한다. store-platforms.test.ts 가 비교한다)
+PLATFORM_INSTALLS: dict[str, tuple[str, ...]] = {
+    "windows": ("device",),
+    "android": ("device", "adb"),
+    "macos": ("device",),
+    "linux": ("device",),
+}
 
 # JohnnyStore 와 같은 분류
 CATEGORIES: dict[str, str] = {
@@ -58,7 +79,12 @@ def new_code(length: int = 8) -> str:
 
 
 class StorePublisher(Base):
-    """앱을 올리는 회원. 처음 올리기 전에 표시 이름을 정하고 Store 이용약관에 동의한다."""
+    """회원의 표시 이름과 Store 이용약관 동의 기록.
+
+    표시 이름은 가입할 때(또는 나중에 계정·설정 화면에서) 정한다 (ADR-0033). 그때는 약관에 동의하지 않은 상태로 만든다:
+    terms_version 이 빈 값이면 아직 동의하지 않은 회원이고, agreed_at 은 뜻이 없다 (열이 비어 있을 수 없어 만든 시각이 들어간다).
+    앱·서비스를 올리려면 지금 판의 약관에 동의해야 한다 (router 의 _ready_publisher).
+    """
 
     __tablename__ = "store_publishers"
 
@@ -97,6 +123,69 @@ class StoreApp(Base):
         order_by="StoreRelease.created_at.desc(), StoreRelease.id.desc()",
         lazy="selectin",
     )
+    # 소개 자료 (ADR-0013). 없을 수도 있다. 테이블에 열을 더하지 않으려고 따로 둔다
+    page: Mapped[StoreAppPage | None] = relationship(cascade="all, delete-orphan", passive_deletes=True, lazy="selectin")
+    # 플랫폼 (ADR-0020). 열을 더하면 개발 DB 를 다시 만들어야 해서 따로 둔다. 없으면 Windows
+    target: Mapped[StoreAppPlatform | None] = relationship(cascade="all, delete-orphan", passive_deletes=True, lazy="selectin")
+    # 날짜 (ADR-0034). 날짜를 받기 전에 올린 앱에는 없다 → 등록한 날 (service.app_date)
+    dated: Mapped[StoreAppDate | None] = relationship(cascade="all, delete-orphan", passive_deletes=True, lazy="selectin")
+    # 설치 방식 (ADR-0035). 설치 방식을 받기 전에 올린 앱에는 없다 → 기기에서 바로 설치
+    installing: Mapped[StoreAppInstall | None] = relationship(cascade="all, delete-orphan", passive_deletes=True, lazy="selectin")
+
+    @property
+    def platform(self) -> str:
+        return self.target.platform if self.target is not None else DEFAULT_PLATFORM
+
+    @property
+    def install(self) -> str:
+        """설치 방식. 그 플랫폼에서 고를 수 없는 값이 남아 있으면 기본값으로 읽는다"""
+        method = self.installing.method if self.installing is not None else DEFAULT_INSTALL
+        return method if method in PLATFORM_INSTALLS.get(self.platform, ()) else DEFAULT_INSTALL
+
+
+class StoreAppPlatform(Base):
+    """앱의 플랫폼 (windows · android · macos · linux, ADR-0020). 앱을 만들 때 정하고 바꾸지 않는다 (버전 파일의 형식이 플랫폼마다 달라서)"""
+
+    __tablename__ = "store_app_platforms"
+
+    app_id: Mapped[int] = mapped_column(ForeignKey("store_apps.id", ondelete="CASCADE"), primary_key=True)
+    platform: Mapped[str] = mapped_column(String(16), default=DEFAULT_PLATFORM, index=True)
+
+
+class StoreAppDate(Base):
+    """앱의 날짜 (ADR-0034): 이 앱을 만든·내놓은 날. 올릴 때 받고(처음 값은 올리는 날) 나중에 고칠 수 있다.
+
+    myStory(Life Log)가 공식 앱을 이 날짜에 놓는다. 검토·공개 시각(published_at)과 따로다: 예전에 만든 앱을 오늘 올려도 만든 날에 놓인다.
+    """
+
+    __tablename__ = "store_app_dates"
+
+    app_id: Mapped[int] = mapped_column(ForeignKey("store_apps.id", ondelete="CASCADE"), primary_key=True)
+    app_date: Mapped[date] = mapped_column(Date)
+
+
+class StoreAppInstall(Base):
+    """앱의 설치 방식 (device · adb, ADR-0035). 올릴 때 고르고 나중에 바꿀 수 있다.
+
+    휴대폰에서 APK 를 바로 열어 설치하면 안 되는 Android 앱(예: 접근성 권한이 '제한된 설정'으로 잠기는 앱)은 adb 로 둔다.
+    """
+
+    __tablename__ = "store_app_installs"
+
+    app_id: Mapped[int] = mapped_column(ForeignKey("store_apps.id", ondelete="CASCADE"), primary_key=True)
+    method: Mapped[str] = mapped_column(String(16), default=DEFAULT_INSTALL)
+
+
+class StoreAppPage(Base):
+    """앱의 소개 자료 (연관 검색어·기능·사용 방법·질문·링크·그림 모음). 모양은 app/listing.py"""
+
+    __tablename__ = "store_app_pages"
+
+    app_id: Mapped[int] = mapped_column(ForeignKey("store_apps.id", ondelete="CASCADE"), primary_key=True)
+    data: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    # 목록 검색용 (연관 검색어, 소문자)
+    search_text: Mapped[str] = mapped_column(String(400), default="")
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
 
 
 class StoreRelease(Base):
@@ -116,9 +205,11 @@ class StoreRelease(Base):
     stored: Mapped[bool] = mapped_column(Boolean, default=True)
     size: Mapped[int] = mapped_column(BigInteger)
     sha256: Mapped[str] = mapped_column(String(64), index=True)
+    # exe msi msix zip 7z (Windows) · apk · dmg pkg zip (macOS) · appimage deb rpm tar.gz tar.xz (Linux)
     file_type: Mapped[str] = mapped_column(String(8))
     arch: Mapped[str] = mapped_column(String(12), default="unknown")
-    # Authenticode 서명 블록이 있는가 (서명이 유효한지는 확인하지 않는다)
+    # 서명 블록이 있는가: Authenticode·APK 서명·macOS 코드 서명·패키지 서명 (서명이 유효한지는 확인하지 않는다).
+    # dmg·AppImage·tar 는 확인하지 않는다 (meta.signed_known = False)
     signed: Mapped[bool] = mapped_column(Boolean, default=False)
     meta: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     status: Mapped[str] = mapped_column(String(16), default="pending", index=True)

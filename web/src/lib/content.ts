@@ -16,6 +16,7 @@ import type { z } from "zod";
 import {
   type Asset,
   AssetFrontmatter,
+  type Download,
   LifeLog,
   type LogEntry,
   type Page,
@@ -23,7 +24,10 @@ import {
   Profile,
   SLUG_PATTERN,
 } from "./schema";
-import type { AssetSummary, OfficialShowroomService, OfficialStoreApp, TimelineItem } from "./types";
+import { assetHref } from "./hrefs";
+import { assetNodeId, familyKey, logNodeId } from "./timeline-graph";
+import { STORY_KINDS_FROM_ASSETS } from "./story";
+import type { AssetSummary, LibrarySlugs, OfficialShowroomService, OfficialSnapshot, OfficialStoreApp, TimelineItem } from "./types";
 
 export const CONTENT_DIR = process.env.CONTENT_DIR ?? path.join(process.cwd(), "..", "content");
 export const PUBLIC_DIR = path.join(process.cwd(), "public");
@@ -158,23 +162,62 @@ export function getAsset(slug: string): Asset | undefined {
   return getAssets().find((a) => a.slug === slug);
 }
 
-/** Store 목록에 함께 보일 공개된 Windows 앱 (초안 제외, 최신 Windows 파일 기준) */
+/** 빌드할 때의 공개 목록 스냅샷 파일 (web/scripts/snapshot-official.mjs 가 만든다, ADR-0031) */
+export const SNAPSHOT_FILE = process.env.JOHNNYSTUDIO_SNAPSHOT_FILE ?? path.join(process.cwd(), ".snapshot", "official.json");
+
+/**
+ * 빌드할 때 API 에서 읽어 둔 공개 목록 (공식 앱·서비스, 공개 영상, 공개 글 수, myStory 의 부모 노드). 없으면 null:
+ * API 없이 빌드했거나(CI), 개발 서버다. 그때는 작품 파일만으로 그리고 브라우저가 받은 목록으로 맞춘다 (예전과 같다).
+ * 모양이 다르면 빌드를 멈춘다 (반쯤 맞는 목록으로 화면을 만들지 않는다)
+ */
+export function getOfficialSnapshot(file: string = SNAPSHOT_FILE): OfficialSnapshot | null {
+  if (!fs.existsSync(file)) return null;
+  const data = JSON.parse(fs.readFileSync(file, "utf8")) as Partial<OfficialSnapshot>;
+  const lists = [data.apps, data.services, data.videos, data.links];
+  if (!lists.every(Array.isArray) || typeof data.postCount !== "number") throw new Error(`공개 목록 스냅샷의 모양이 다르다: ${file}`);
+  return data as OfficialSnapshot;
+}
+
+/**
+ * 아직 내용이 없는 Story 유형 (탭·바닥글에서 숨긴다, lib/nav.ts 의 empty).
+ * 사진·하드웨어는 작품 파일 수로, 영상·글은 스냅샷이 있을 때만 그 수로 안다 (없으면 모르는 것이라 숨기지 않는다)
+ */
+export function getEmptyStoryKinds(): string[] {
+  const assets = getAssets();
+  const empty: string[] = STORY_KINDS_FROM_ASSETS.filter((k) => !assets.some((a) => a.type === k.type)).map((k) => k.slug);
+  const snap = getOfficialSnapshot();
+  if (snap) {
+    if (snap.videos.length === 0) empty.push("video");
+    if (snap.postCount === 0) empty.push("article");
+  }
+  return empty;
+}
+
+/**
+ * Store 목록에 함께 보일 공개된 앱 (초안 제외). 데스크톱 앱은 Windows → macOS → Linux 순으로 처음 있는 파일의 플랫폼에,
+ * 안드로이드 앱은 APK 가 있으면 Android 에 보인다 (ADR-0020). 작품 하나는 한 플랫폼에만 보인다
+ */
 export function getOfficialStoreApps(): OfficialStoreApp[] {
   const apps: OfficialStoreApp[] = [];
   for (const a of getAssets()) {
-    if (a.type !== "desktop-app" || a.draft) continue;
-    const win = a.downloads.find((d) => d.os.includes("windows"));
-    if (!win) continue;
+    if (a.draft || (a.type !== "desktop-app" && a.type !== "android-app")) continue;
+    // Store DB 로 옮긴 앱(storeApp)은 DB 의 것이 '공식'으로 보인다 (ADR-0014)
+    if (a.type === "desktop-app" && a.storeApp) continue;
+    const order = a.type === "android-app" ? (["android"] as const) : (["windows", "macos", "linux"] as const);
+    const platform = order.find((os) => a.downloads.some((d) => d.os.includes(os)));
+    const file = platform && a.downloads.find((d) => d.os.includes(platform));
+    if (!platform || !file) continue;
     apps.push({
       slug: a.slug,
+      platform,
       title: a.title,
       summary: a.summary,
       tags: a.tags,
       image: a.icon ?? a.cover,
-      version: win.version,
-      size: win.size,
-      date: win.released ?? a.date,
-      microsoftStore: a.microsoftStore,
+      version: file.version,
+      size: file.size,
+      date: file.released ?? a.date,
+      microsoftStore: a.type === "desktop-app" ? a.microsoftStore : undefined,
     });
   }
   return apps;
@@ -184,14 +227,20 @@ export function getOfficialStoreApps(): OfficialStoreApp[] {
 export function getOfficialShowroomServices(): OfficialShowroomService[] {
   const services: OfficialShowroomService[] = [];
   for (const a of getAssets()) {
-    if (a.type !== "web-app" || a.draft || !a.url) continue;
-    services.push({ slug: a.slug, title: a.title, summary: a.summary, tags: a.tags, image: a.icon ?? a.cover, url: a.url, date: a.updated ?? a.date });
+    if (a.type !== "web-app" || a.draft || !a.url || a.showroomService) continue;
+    services.push({ slug: a.slug, title: a.title, summary: a.summary, tags: a.tags, image: a.icon ?? a.cover, cover: a.cover, coverAlt: a.coverAlt, url: a.url, date: a.updated ?? a.date });
   }
   return services;
 }
 
-export function detailHref(slug: string): string {
-  return `/library/${slug}/`;
+/** Store·Showroom 코드 → 작품 파일 slug (ADR-0015, types.ts 의 LibrarySlugs) */
+export function getLibrarySlugs(): LibrarySlugs {
+  const slugs: LibrarySlugs = { store: {}, showroom: {} };
+  for (const a of getAssets()) {
+    if (a.type === "desktop-app" && a.storeApp) slugs.store[a.storeApp] = a.slug;
+    if (a.type === "web-app" && a.showroomService) slugs.showroom[a.showroomService] = a.slug;
+  }
+  return slugs;
 }
 
 /** 카드에서 바로 여는 외부 링크 */
@@ -205,14 +254,27 @@ function quickAction(a: Asset): AssetSummary["quickAction"] {
       return a.url ? { label: "읽기", href: a.url } : undefined;
     case "desktop-app":
       return a.microsoftStore ? { label: "MS Store", href: a.microsoftStore, icon: "microsoft-store" } : undefined;
+    case "android-app":
+      return a.googlePlay ? { label: "Google Play", href: a.googlePlay } : undefined;
     default:
       return undefined;
   }
 }
 
+/** Store·Showroom 코드 (해당 유형에만 있는 칸) */
+function codesOf(a: Asset): { storeApp?: string; showroomService?: string } {
+  if (a.type === "desktop-app" && a.storeApp) return { storeApp: a.storeApp };
+  if (a.type === "web-app" && a.showroomService) return { showroomService: a.showroomService };
+  return {};
+}
+
 export function toSummary(a: Asset): AssetSummary {
+  const codes = codesOf(a);
   return {
     slug: a.slug,
+    href: assetHref({ slug: a.slug, ...codes }),
+    bookmark: a.slug,
+    ...codes,
     title: a.title,
     type: a.type,
     summary: a.summary,
@@ -239,6 +301,9 @@ export function loadLifeLog(): LogEntry[] {
 
 /**
  * Life Log 타임라인: 마일스톤 + 에셋. 마일스톤이 이미 가리키는 에셋은 중복해서 넣지 않는다. 최신순.
+ * 작품 줄과 작품을 가리키는 마일스톤에는 작품 이름으로 family 를 단다 (같은 작품의 다른 유형을 브랜치로 잇는다, lib/timeline-graph.ts, ADR-0022).
+ * 브라우저는 여기에 Store·Showroom 에만 올린 공식 앱·서비스와 Story 영상을 더한다 (lib/life-log.ts).
+ * 줄마다 이름표(id)를 단다: 운영자가 Life Log 화면에서 부모 노드를 고를 때 이 값으로 가리킨다 (ADR-0025).
  */
 export function getTimeline(): TimelineItem[] {
   const drafts = includeDrafts();
@@ -254,9 +319,11 @@ export function getTimeline(): TimelineItem[] {
       title: e.title,
       kind: e.kind,
       description: e.description,
-      href: e.href ?? (asset ? detailHref(asset.slug) : undefined),
+      href: e.href ?? (asset ? assetHref(asset) : undefined),
       assetType: asset?.type,
       draft: e.draft,
+      id: logNodeId(e.date, e.title),
+      ...(asset ? { family: familyKey(asset.title) } : {}),
     };
   });
   for (const a of assets) {
@@ -266,9 +333,11 @@ export function getTimeline(): TimelineItem[] {
       title: a.title,
       kind: "asset",
       description: a.summary,
-      href: detailHref(a.slug),
+      href: assetHref(a),
       assetType: a.type,
       draft: a.draft,
+      id: assetNodeId(a.slug),
+      family: familyKey(a.title),
     });
   }
   return items.sort((x, y) => y.date.localeCompare(x.date));
@@ -297,6 +366,14 @@ export function getPage(slug: string): Page {
 
 const PLACEHOLDER_SHA = /^(0{64}|f{64})$/;
 
+/** 내려받는 파일마다 크기와 (예시 값이 아닌) SHA-256 이 있어야 한다 */
+function missingFileFacts(downloads: readonly Download[]): string[] {
+  return downloads.flatMap((d, i) => [
+    ...(d.size === undefined ? [`downloads.${i}.size`] : []),
+    ...(!d.sha256 || PLACEHOLDER_SHA.test(d.sha256) ? [`downloads.${i}.sha256`] : []),
+  ]);
+}
+
 /**
  * 출시해도 될 만큼 채워졌는가. 초안이 아닌 에셋은 이 목록이 비어 있어야 한다.
  */
@@ -311,10 +388,11 @@ export function missingFields(a: Asset): string[] {
       break;
     case "desktop-app":
       if (a.downloads.length === 0) missing.push("downloads (1개 이상)");
-      a.downloads.forEach((d, i) => {
-        if (d.size === undefined) missing.push(`downloads.${i}.size`);
-        if (!d.sha256 || PLACEHOLDER_SHA.test(d.sha256)) missing.push(`downloads.${i}.sha256`);
-      });
+      missing.push(...missingFileFacts(a.downloads));
+      break;
+    case "android-app":
+      if (a.downloads.length === 0 && !a.googlePlay) missing.push("googlePlay 또는 downloads");
+      missing.push(...missingFileFacts(a.downloads));
       break;
     case "web-package":
       if (!a.playUrl && !a.download) missing.push("playUrl 또는 download");

@@ -3,10 +3,11 @@ title: SpaceSense AI
 type: desktop-app
 summary: 디스크를 무엇이 차지하고 있는지 실시간 트리맵으로 한눈에 보고, AI 어드바이저의 설명과 함께 안전하게 정리하세요.
 status: live
-date: 2026-11-16
+date: 2026-10-24
 tags: [유틸리티, 데스크톱]
 icon: /media/spacesense-ai/icon.png
 requirements: Windows 10 1809 이상 (x64), 메모리 4GB 이상 (8GB 권장), WebView2 런타임
+storeApp: VNW93jqW
 downloads:
   - label: Windows 설치 파일 (x64)
     file: /files/spacesense-ai/SpaceSense-AI_1.0.0_x64-setup.exe

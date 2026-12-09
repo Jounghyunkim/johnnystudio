@@ -3,6 +3,7 @@ import { Download, ShieldAlert, ShieldCheck } from "lucide-react";
 import { formatBytes, formatDate } from "@/lib/format";
 import { OS_LABELS } from "@/lib/labels";
 import type { Download as DownloadInfo } from "@/lib/schema";
+import { TYPE_STYLE } from "@/lib/type-style";
 
 import { CopyButton } from "../copy-button";
 import { MsStoreIcon } from "../ms-store-icon";
@@ -12,20 +13,8 @@ function fileName(path: string): string {
   return decodeURIComponent(path.split("?")[0]?.split("/").pop() ?? path);
 }
 
-/**
- * 다운로드 패널: 버전·OS·크기·SHA-256 과 검증 방법을 보여 준다. (ideation 1-5 Trust by Design, R3)
- */
-export function DownloadPanel({
-  downloads,
-  requirements,
-  microsoftStore,
-}: {
-  downloads: readonly DownloadInfo[];
-  requirements?: string;
-  /** Microsoft Store 주소. 있으면 설치 파일 위에 Store 에서 받는 길을 함께 보여 준다 */
-  microsoftStore?: string;
-}) {
-  const store = microsoftStore && (
+function MsStoreSection({ href }: { href: string }) {
+  return (
     <section aria-label="Microsoft Store" className="flex flex-wrap items-center justify-between gap-4 rounded-card border border-line bg-surface p-5 sm:p-6">
       <div className="flex items-center gap-3">
         <MsStoreIcon className="size-10" />
@@ -34,11 +23,57 @@ export function DownloadPanel({
           <p className="mt-1 text-sm text-fg-subtle">Microsoft Store에서도 설치할 수 있습니다.</p>
         </div>
       </div>
-      <ExternalButton href={microsoftStore} variant="secondary">
+      <ExternalButton href={href} variant="secondary">
         <MsStoreIcon className="size-5" />
         Microsoft Store에서 받기
       </ExternalButton>
     </section>
+  );
+}
+
+/** Google Play 로 가는 길 (안드로이드 앱). 상표 그림은 쓰지 않고 유형 아이콘만 둔다 */
+function GooglePlaySection({ href }: { href: string }) {
+  const { icon: Icon, ink } = TYPE_STYLE["android-app"];
+  return (
+    <section aria-label="Google Play" className="flex flex-wrap items-center justify-between gap-4 rounded-card border border-line bg-surface p-5 sm:p-6">
+      <div className="flex items-center gap-3">
+        <span className={cx("flex size-10 items-center justify-center rounded-lg bg-raised", ink)}>
+          <Icon aria-hidden="true" className="size-5" />
+        </span>
+        <div>
+          <p className="font-semibold text-fg">Google Play</p>
+          <p className="mt-1 text-sm text-fg-subtle">Google Play에서 설치하면 업데이트도 자동으로 받습니다.</p>
+        </div>
+      </div>
+      <ExternalButton href={href} variant="secondary">
+        Google Play에서 받기
+      </ExternalButton>
+    </section>
+  );
+}
+
+/**
+ * 다운로드 패널: 버전·OS·크기·SHA-256 과 검증 방법을 보여 준다. (ideation 1-5 Trust by Design, R3)
+ * 데스크톱 앱(설치 파일 + Microsoft Store)과 안드로이드 앱(APK + Google Play)이 함께 쓴다.
+ */
+export function DownloadPanel({
+  downloads,
+  requirements,
+  microsoftStore,
+  googlePlay,
+}: {
+  downloads: readonly DownloadInfo[];
+  requirements?: string;
+  /** Microsoft Store 주소. 있으면 설치 파일 위에 Store 에서 받는 길을 함께 보여 준다 */
+  microsoftStore?: string;
+  /** Google Play 주소 (안드로이드 앱). 있으면 APK 위에 보여 준다 */
+  googlePlay?: string;
+}) {
+  const store = (microsoftStore || googlePlay) && (
+    <>
+      {microsoftStore && <MsStoreSection href={microsoftStore} />}
+      {googlePlay && <GooglePlaySection href={googlePlay} />}
+    </>
   );
   if (downloads.length === 0) {
     if (store) return store;

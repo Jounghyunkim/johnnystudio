@@ -18,7 +18,7 @@ const STACK = [
 
 // ideation.md §6 단계 계획
 const ROADMAP = [
-  { phase: "Phase 1", title: "공개 허브", text: "Library, Life Log, Work with me, 로그인 없는 My Studio", now: true },
+  { phase: "Phase 1", title: "공개 허브", text: "Library, myStory, Work with me, 로그인 없는 My Studio", now: true },
   { phase: "Phase 2", title: "회원과 My Studio", text: "로그인, 기기 간 즐겨찾기 동기화, 문의 폼", now: false },
   { phase: "Phase 3", title: "Client Room", text: "의뢰인 전용 공간: 결과물 버전, 검수, 납품, 피드백 스레드", now: false },
   { phase: "Phase 4", title: "자동 Life Log와 JohnnyBot", text: "외부 활동 자동 수집, 작품을 안내하는 AI 에이전트", now: false },
@@ -26,6 +26,8 @@ const ROADMAP = [
 
 export default function AboutPage() {
   const profile = getProfile();
+  const email = profile.contact.email;
+  const owner = profile.owner;
   return (
     <>
       <PageHeader eyebrow="About" title={profile.tagline} description={profile.intro} />
@@ -78,8 +80,26 @@ export default function AboutPage() {
 
         <section aria-labelledby="owner-title" className="max-w-3xl">
           <SectionHeading id="owner-title" title="만드는 사람" />
-          {/* TODO(content): 운영자 소개. 실명·경력 공개 범위는 ideation §9-7 에서 정한다 */}
-          <p className="rounded-card border border-dashed border-line-strong p-6 text-sm text-fg-muted">소개 글을 준비하고 있습니다.</p>
+          {/* 운영자 소개는 content/profile.yaml 의 owner (2026-12-05 사용자 문구). 없으면 준비 중 안내와 연락처만 보인다 */}
+          <div className={owner ? "rounded-card border border-line bg-surface p-6 text-sm text-fg-muted" : "rounded-card border border-dashed border-line-strong p-6 text-sm text-fg-muted"}>
+            {owner ? (
+              <>
+                <h3 className="text-base font-semibold text-fg">{owner.name}</h3>
+                <p className="mt-2 leading-relaxed">{owner.intro}</p>
+              </>
+            ) : (
+              <p>소개 글을 준비하고 있습니다.</p>
+            )}
+            {email && (
+              <p className="mt-3">
+                문의와 제안은{" "}
+                <a href={`mailto:${email}`} className="font-medium text-fg underline underline-offset-4">
+                  {email}
+                </a>
+                로 보내 주세요.
+              </p>
+            )}
+          </div>
         </section>
       </Container>
     </>

@@ -5,7 +5,7 @@ import { Container, PageHeader } from "@/components/ui";
 
 export const metadata: Metadata = {
   title: "계정",
-  description: "로그인한 계정의 정보, 로그아웃, 회원 탈퇴.",
+  description: "로그인한 계정의 정보와 표시 이름, 로그아웃.",
   robots: { index: false, follow: false },
 };
 

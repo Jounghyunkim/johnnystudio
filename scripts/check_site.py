@@ -28,8 +28,10 @@ from urllib.parse import unquote, urlsplit
 REQUIRED_META = ("description", "viewport")
 SKIP_PREFIXES = ("mailto:", "tel:", "data:", "javascript:")
 EXTERNAL_PREFIXES = ("http://", "https://", "//")
-# 웹 루트 밖(서버의 /opt/johnnystudio/files)에서 nginx 가 내주는 경로. 빌드 결과에는 없으므로 건너뛴다
-SERVER_ONLY_PREFIXES = ("/files/",)
+# 빌드 결과에 없고 서버가 내주는 경로라 건너뛴다:
+# /files/ 는 웹 루트 밖(서버의 /opt/johnnystudio/files)에서 nginx 가, /api/ 는 회원 API 가 내준다
+# (/api/ 는 빌드 스냅샷으로 HTML 에 들어간 공식 앱·서비스의 아이콘·그림 주소다, ADR-0031)
+SERVER_ONLY_PREFIXES = ("/files/", "/api/")
 # CSP img-src 에 허용한 외부 호스트 (deploy/nginx/johnnystudio.conf 와 맞춘다)
 ALLOWED_EXTERNAL_IMG_HOSTS = {"i.ytimg.com"}
 # 외부 주소를 가리켜도 리소스를 불러오지 않는 <link rel> 값
@@ -75,6 +77,10 @@ class Page(HTMLParser):
 
         if a.get("id"):
             self.ids.add(a["id"])
+        # #조각이 스크롤할 곳이 아니라 화면 상태(메뉴)를 고르는 페이지는 그 값을 data-fragment 로 적는다
+        # (설정 화면의 #account · #app · #general: components/settings/settings-shell.tsx). 링크 검사는 그대로 한다
+        if a.get("data-fragment"):
+            self.ids.add(a["data-fragment"])
         if "style" in a:
             self.problems.append((line, f'<{tag} style="…"> 인라인 스타일 (CSP 가 막는다 → CSS 파일로)'))
         for name in a:

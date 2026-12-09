@@ -1,12 +1,14 @@
 "use client";
 
-import { ClipboardCheck, Download, Flag, LoaderCircle, Pencil, ShieldAlert, ShieldCheck, Trash2, Upload } from "lucide-react";
+import { Download, Flag, LoaderCircle, Pencil, ShieldAlert, ShieldCheck, Trash2, Upload } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type FormEvent, type RefObject, useEffect, useId, useRef, useState } from "react";
 
 import type { ApiResult } from "@/lib/auth";
-import { formatBytes } from "@/lib/format";
+import { storeBookmarkId } from "@/lib/bookmarks";
+import { formatBytes, formatDate, isDay } from "@/lib/format";
+import { galleryImageSrc, listingEditHref, pageOf } from "@/lib/listing";
 import {
   APP_STATUS_LABELS,
   ARCH_LABELS,
@@ -14,19 +16,25 @@ import {
   type StoreApp,
   type StoreMeta,
   type StoreRelease,
+  installOf,
   loadRemote,
   localDate,
   parseAppCode,
+  platformOf,
   storeApi,
   useRemote,
   virusTotalHref,
 } from "@/lib/store";
+import { type InstallMethod, type StorePlatform, checksumCommand, installHint, platformInfo, signatureNote, storePlatformHref } from "@/lib/store-platforms";
 import { useIsClient } from "@/lib/bookmarks";
 import { useLocationSearch } from "@/lib/use-location-search";
 
+import { PlatformBadge } from "../badges";
 import { CopyButton } from "../copy-button";
-import { ButtonLink, ExternalButton, buttonClass, cx } from "../ui";
-import { AppEditDialog, type DeleteTarget, DeleteDialog, IconButton } from "./store-edit";
+import { KeywordChips, ListingFacts, ListingMain } from "../listing/listing-view";
+import { StarButton } from "../star-button";
+import { Breadcrumb, ButtonLink, ExternalButton, buttonClass, cx } from "../ui";
+import { type DeleteTarget, DeleteDialog } from "./store-edit";
 import { AppIcon, ErrorBox, Loading, Pill, PlainText, ScanBadge, dialogClass, inputClass, panelClass, statusTone } from "./store-ui";
 
 function ReleaseFacts({ r }: { r: StoreRelease }) {
@@ -34,12 +42,13 @@ function ReleaseFacts({ r }: { r: StoreRelease }) {
     ARCH_LABELS[r.arch] ?? r.arch,
     r.file_type.toUpperCase() + (r.is_installer ? " 설치 프로그램" : ""),
     formatBytes(r.size),
+    r.min_os,
     r.created_at && `${localDate(r.created_at)} 등록`,
   ].filter(Boolean);
   return <p className="mt-1 text-sm text-fg-subtle">{facts.join("  ·  ")}</p>;
 }
 
-function Checksum({ r }: { r: StoreRelease }) {
+function Checksum({ r, platform }: { r: StoreRelease; platform: StorePlatform }) {
   return (
     <div className="mt-5 rounded-xl border border-line bg-canvas p-4">
       <div className="flex items-center justify-between gap-3">
@@ -51,15 +60,43 @@ function Checksum({ r }: { r: StoreRelease }) {
         <summary className="cursor-pointer text-fg-muted hover:text-fg">파일이 맞는지 확인하는 방법</summary>
         <div className="mt-3 space-y-2 text-fg-muted">
           <p>내려받은 파일의 값이 위 체크섬과 같으면 올라온 파일 그대로입니다.</p>
-          <pre className="overflow-x-auto rounded-lg bg-surface p-3 font-mono text-xs text-fg">{`# Windows (PowerShell)\nGet-FileHash ".\\${r.file_name}" -Algorithm SHA256`}</pre>
+          <pre className="overflow-x-auto rounded-lg bg-surface p-3 font-mono text-xs text-fg">{checksumCommand(platform, r.file_name)}</pre>
         </div>
       </details>
     </div>
   );
 }
 
+/** 설치 방법 (Android·macOS·Linux. Windows 는 설치 프로그램을 연다). install: 앱의 설치 방식 (ADR-0035) */
+function InstallHint({ r, platform, install }: { r: StoreRelease; platform: StorePlatform; install: InstallMethod }) {
+  const hint = installHint(platform, r.file_type, r.file_name, install);
+  if (!hint) return null;
+  return (
+    <div className="mt-4 text-sm text-fg-muted">
+      <p>
+        <span className="font-semibold text-fg">설치</span> {hint.text}
+      </p>
+      {/* PC 에서 adb 로 설치하는 순서: 단계 → 도구 받는 곳 → 명령 */}
+      {hint.steps && (
+        <ol className="mt-3 list-decimal space-y-1.5 pl-5 leading-relaxed marker:text-fg-subtle">
+          {hint.steps.map((step) => (
+            <li key={step}>{step}</li>
+          ))}
+        </ol>
+      )}
+      {hint.tool && (
+        <ExternalButton href={hint.tool.href} variant="ghost" size="sm" className="-ml-1 mt-2">
+          {hint.tool.label}
+        </ExternalButton>
+      )}
+      {hint.command && <pre className="mt-2 overflow-x-auto rounded-lg bg-canvas p-3 font-mono text-xs text-fg">{hint.command}</pre>}
+    </div>
+  );
+}
+
 /** onDelete: 올린 사람·운영자에게만 '이 버전 지우기' */
-function ReleasePanel({ r, review, onDelete }: { r: StoreRelease; review: boolean; onDelete?: () => void }) {
+function ReleasePanel({ r, platform, install, review, onDelete }: { r: StoreRelease; platform: StorePlatform; install: InstallMethod; review: boolean; onDelete?: () => void }) {
+  const signedKnown = r.signed_known !== false;
   return (
     <section aria-label={`버전 ${r.version}`} className={panelClass}>
       <div className="flex flex-wrap items-start justify-between gap-4">
@@ -81,6 +118,7 @@ function ReleasePanel({ r, review, onDelete }: { r: StoreRelease; review: boolea
 
       {r.status_reason && <p className="mt-4 text-sm text-danger">사유: {r.status_reason}</p>}
       {r.notes && <PlainText text={r.notes} className="mt-4 text-sm text-fg-muted" />}
+      <InstallHint r={r} platform={platform} install={install} />
 
       <div className="mt-5 flex flex-wrap items-center gap-3">
         <ScanBadge scan={r.scan} />
@@ -90,19 +128,21 @@ function ReleasePanel({ r, review, onDelete }: { r: StoreRelease; review: boolea
       </div>
       {r.scan.detail && <p className="mt-2 text-xs text-fg-subtle">{r.scan.detail}</p>}
 
-      <Checksum r={r} />
+      <Checksum r={r} platform={platform} />
 
-      <p className={cx("mt-4 flex items-start gap-2 text-xs", r.signed ? "text-fg-muted" : "text-fg-subtle")}>
-        {r.signed ? <ShieldCheck aria-hidden="true" className="mt-px size-4 shrink-0" /> : <ShieldAlert aria-hidden="true" className="mt-px size-4 shrink-0" />}
-        {r.signed
-          ? "코드 서명이 들어 있습니다 (서명이 유효한지는 확인하지 않았습니다)."
-          : "코드 서명이 없어서 Windows가 경고(SmartScreen)를 띄울 수 있습니다. 체크섬으로 파일을 확인하세요."}
+      <p className={cx("mt-4 flex items-start gap-2 text-xs", r.signed && signedKnown ? "text-fg-muted" : "text-fg-subtle")}>
+        {r.signed && signedKnown ? <ShieldCheck aria-hidden="true" className="mt-px size-4 shrink-0" /> : <ShieldAlert aria-hidden="true" className="mt-px size-4 shrink-0" />}
+        {signatureNote(platform, r.signed, signedKnown)}
       </p>
-      {(r.company_name || r.inner_path) && (
-        <p className="mt-2 text-xs text-fg-subtle">
-          {r.company_name && <>파일에 적힌 개발사: {r.company_name}</>}
-          {r.company_name && r.inner_path && " · "}
-          {r.inner_path && <>압축 안의 실행 파일: {r.inner_path}</>}
+      {(r.company_name || r.inner_path || r.bundle_id) && (
+        <p className="mt-2 break-all text-xs text-fg-subtle">
+          {[
+            r.company_name && `파일에 적힌 개발사: ${r.company_name}`,
+            r.bundle_id && `패키지 이름: ${r.bundle_id}`,
+            r.inner_path && `${platform === "macos" ? "압축 안의 앱" : "압축 안의 실행 파일"}: ${r.inner_path}`,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
         </p>
       )}
       {onDelete && (
@@ -228,7 +268,8 @@ export function ReportDialog({
 }
 
 /** 앱 상세 (/store/app/?id=코드) */
-export function StoreAppView() {
+/** librarySlugs: Library 작품과 이어진 앱의 코드 → slug. 즐겨찾기를 Library 카드와 같은 값으로 (ADR-0015) */
+export function StoreAppView({ librarySlugs }: { librarySlugs: Readonly<Record<string, string>> }) {
   const [search] = useLocationSearch();
   const isClient = useIsClient();
   const code = parseAppCode(new URLSearchParams(search).get("id"));
@@ -236,7 +277,6 @@ export function StoreAppView() {
   const app = useRemote<StoreApp>(key);
   const meta = useRemote<StoreMeta>("meta");
   const reportDialog = useRef<HTMLDialogElement>(null);
-  const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState<DeleteTarget | null>(null);
   const router = useRouter();
   const reloadApp = () => (code ? loadRemote(`app:${code}`, () => storeApi.app(code)) : Promise.resolve());
@@ -281,25 +321,57 @@ export function StoreAppView() {
 
   const a = app.data;
   const review = Boolean(a.viewer?.owner || a.viewer?.admin) && a.status !== undefined;
-  // 고치기: 올린 사람과 운영자 (API 가 다시 확인한다). 운영자가 남의 앱을 고칠 때는 대화상자에 그렇게 적는다
-  const canEdit = review && meta?.status === "ready";
+  // 이름·설명·분류·아이콘 고치기는 머리글의 '편집'(소개 꾸미기 화면) 하나로 한다 (2026-11-26: 옆 칸의 '정보 고치기'·'아이콘 바꾸기'·'검토 화면'은 겹쳐서 뺐다)
   const asAdmin = Boolean(a.viewer?.admin && !a.viewer.owner);
   const deleteRelease = (r: StoreRelease) => (review ? () => setDeleting({ kind: "release", app: a, id: r.id, version: r.version }) : undefined);
   // 앱을 지우면 이 주소는 404 가 되므로, 올린 사람은 '내 앱'으로, 운영자는 검토 화면으로 간다
   const afterDelete = (t: DeleteTarget) => (t.kind === "app" ? router.replace(asAdmin ? "/store/manage/" : "/store/mine/") : reloadApp());
   const [latest, ...older] = a.releases;
+  const page = pageOf(a.page);
   const link = `${window.location.origin}/store/app/?id=${a.code}`;
+  const platform = platformOf(a);
+  const install = installOf(a);
+  const where = platformInfo(platform);
 
   return (
     <div className="space-y-8">
+      {/* 현재 위치: Store › Android 앱 › 앱 이름 (Story 의 작품 상세와 같은 모양, ADR-0020) */}
+      <Breadcrumb items={[{ label: "Store", href: "/store/" }, { label: where.label, href: storePlatformHref(platform) }, { label: a.name }]} />
       <header className="flex flex-col gap-5 sm:flex-row sm:items-center">
         <AppIcon code={a.code} hasIcon={a.has_icon} name={a.name} version={a.updated_at} className="size-20 shrink-0 sm:size-24" />
         <div className="min-w-0">
-          <p className="text-sm text-fg-subtle">
-            {a.category_label} · 올린 사람 <span className="text-fg-muted">{a.publisher}</span>
+          <p className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-sm text-fg-subtle">
+            <PlatformBadge platform={platform} />
+            <span>
+              {a.category_label} · 올린 사람 <span className="text-fg-muted">{a.publisher}</span>
+              {/* 앱의 날짜 (올린 사람이 정한 날, ADR-0034). myStory 가 공식 앱을 놓는 날과 같다 */}
+              {isDay(a.date) && (
+                <>
+                  {" · "}
+                  <time dateTime={a.date}>{formatDate(a.date)}</time>
+                </>
+              )}
+            </span>
+            {a.official && <Pill tone="ok">공식</Pill>}
           </p>
           <h1 className="mt-1 break-words text-3xl font-bold tracking-tight text-fg sm:text-4xl">{a.name}</h1>
           {a.summary && <p className="mt-2 text-base text-fg-muted">{a.summary}</p>}
+          {page.keywords.length > 0 && (
+            <div className="mt-3">
+              <KeywordChips keywords={page.keywords} />
+            </div>
+          )}
+          {/* 즐겨찾기는 공개된 앱만 (My Studio 는 공개 목록에서 찾는다). 편집은 올린 사람·운영자 (소개 꾸미기 화면, API 가 다시 확인한다).
+              review 가 아니면 즐겨찾기가, review 면 편집이 보이므로 이 줄은 늘 비지 않는다 */}
+          <div className="mt-4 flex flex-wrap gap-2">
+            {(!review || a.public) && <StarButton slug={librarySlugs[a.code] ?? storeBookmarkId(a.code)} title={a.name} withLabel />}
+            {review && (
+              <ButtonLink href={listingEditHref(a.code)} variant="secondary">
+                <Pencil aria-hidden="true" className="size-4" />
+                편집
+              </ButtonLink>
+            )}
+          </div>
         </div>
       </header>
 
@@ -317,24 +389,27 @@ export function StoreAppView() {
       )}
 
       <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_22rem]">
-        <div className="min-w-0 space-y-8">
-          {latest ? <ReleasePanel r={latest} review={review && latest.status !== "published"} onDelete={deleteRelease(latest)} /> : <p className="text-sm text-fg-muted">내려받을 수 있는 버전이 없습니다.</p>}
-
-          {a.description && (
-            <section aria-labelledby="about-app">
-              <h2 id="about-app" className="text-lg font-semibold text-fg">
-                소개
-              </h2>
-              <PlainText text={a.description} className="mt-3 text-fg-muted" />
-            </section>
-          )}
+        <div className="min-w-0 space-y-10">
+          <ListingMain
+            page={page}
+            description={a.description}
+            imageSrc={(id) => galleryImageSrc("store", a.code, id)}
+            title={a.name}
+            lead={
+              latest ? (
+                <ReleasePanel r={latest} platform={platform} install={install} review={review && latest.status !== "published"} onDelete={deleteRelease(latest)} />
+              ) : (
+                <p className="text-sm text-fg-muted">내려받을 수 있는 버전이 없습니다.</p>
+              )
+            }
+          />
 
           {older.length > 0 && (
             <details className="rounded-card border border-line">
               <summary className="cursor-pointer px-5 py-4 text-sm font-semibold text-fg-muted hover:text-fg">이전 버전 {older.length}개</summary>
               <div className="space-y-4 px-5 pb-5">
                 {older.map((r) => (
-                  <ReleasePanel key={r.id} r={r} review={review && r.status !== "published"} onDelete={deleteRelease(r)} />
+                  <ReleasePanel key={r.id} r={r} platform={platform} install={install} review={review && r.status !== "published"} onDelete={deleteRelease(r)} />
                 ))}
               </div>
             </details>
@@ -342,19 +417,36 @@ export function StoreAppView() {
         </div>
 
         <aside className="space-y-5">
-          <div className={panelClass}>
-            <p className="text-sm font-semibold text-fg">회원이 올린 앱입니다</p>
-            <p className="mt-2 text-sm leading-relaxed text-fg-muted">
-              운영자가 내용과 바이러스 검사 결과를 보고 공개했지만, 모든 위험을 찾아낸다고 보장하지 않습니다. 믿을 수 있는 개발자의 앱인지 확인하고 설치하세요.
-            </p>
-            <p className="mt-3 text-xs text-fg-subtle">
-              JohnnyStudio가 직접 만든 앱은{" "}
-              <Link href="/library/" className="underline underline-offset-4">
-                Library
-              </Link>
-              에 있습니다.
-            </p>
-          </div>
+          <ListingFacts page={page} kind="store" />
+          {a.official ? (
+            <div className={panelClass}>
+              <p className="flex items-center gap-2 text-sm font-semibold text-fg">
+                <Pill tone="ok">공식</Pill>
+                JohnnyStudio가 직접 만든 앱입니다
+              </p>
+              <p className="mt-2 text-sm leading-relaxed text-fg-muted">
+                설치 파일의 SHA-256 으로 내려받은 파일이 같은지 확인할 수 있습니다. JohnnyStudio의 다른 앱과 웹 서비스는{" "}
+                <Link href="/library/" className="underline underline-offset-4">
+                  Library
+                </Link>
+                에 모여 있습니다.
+              </p>
+            </div>
+          ) : (
+            <div className={panelClass}>
+              <p className="text-sm font-semibold text-fg">회원이 올린 앱입니다</p>
+              <p className="mt-2 text-sm leading-relaxed text-fg-muted">
+                운영자가 내용을 검토해 공개했지만, 모든 위험을 찾아낸다고 보장하지 않습니다. 이 화면의 바이러스 검사 결과를 보고, 믿을 수 있는 개발자의 앱인지 확인하고 설치하세요.
+              </p>
+              <p className="mt-3 text-xs text-fg-subtle">
+                JohnnyStudio가 직접 만든 앱은{" "}
+                <Link href="/library/" className="underline underline-offset-4">
+                  Library
+                </Link>
+                에 있습니다.
+              </p>
+            </div>
+          )}
           <div className={panelClass}>
             <p className="text-sm font-semibold text-fg">공유</p>
             <p className="mt-2 break-all font-mono text-xs text-fg-muted">{link}</p>
@@ -368,26 +460,11 @@ export function StoreAppView() {
                 <Upload aria-hidden="true" className="size-4" />새 버전 올리기
               </ButtonLink>
             )}
-            {canEdit && (
-              <>
-                <button type="button" onClick={() => setEditing(true)} className={buttonClass("ghost", "sm")}>
-                  <Pencil aria-hidden="true" className="size-4" />
-                  정보 고치기
-                </button>
-                <IconButton app={a} onSaved={reloadApp} />
-              </>
-            )}
             {review && (
               <button type="button" onClick={() => setDeleting({ kind: "app", app: a })} className={buttonClass("danger", "sm")}>
                 <Trash2 aria-hidden="true" className="size-4" />
                 앱 지우기
               </button>
-            )}
-            {a.viewer?.admin && (
-              <ButtonLink href="/store/manage/" variant="ghost" size="sm">
-                <ClipboardCheck aria-hidden="true" className="size-4" />
-                검토 화면
-              </ButtonLink>
             )}
             {!a.viewer?.owner && a.status === undefined && meta?.status === "ready" && (
               <button type="button" onClick={() => reportDialog.current?.showModal()} className={buttonClass("ghost", "sm")}>
@@ -399,7 +476,6 @@ export function StoreAppView() {
         </aside>
       </div>
 
-      {editing && meta?.status === "ready" && <AppEditDialog app={a} meta={meta.data} asAdmin={asAdmin} onSaved={reloadApp} onClose={() => setEditing(false)} />}
       {deleting && <DeleteDialog target={deleting} asAdmin={asAdmin} onDone={() => afterDelete(deleting)} onClose={() => setDeleting(null)} />}
       {meta?.status === "ready" && <ReportDialog name={a.name} reasons={meta.data.report_reasons} dialog={reportDialog} send={(body) => storeApi.report(a.code, body)} />}
     </div>

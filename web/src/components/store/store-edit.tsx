@@ -3,7 +3,9 @@
 import { ImageUp, LoaderCircle } from "lucide-react";
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 
-import { ICON_ACCEPT, ICON_MAX_BYTES, type StoreApp, type StoreMeta, storeApi } from "@/lib/store";
+import { POST_DATE_MIN, isDay, todayLocal } from "@/lib/format";
+import { ICON_ACCEPT, ICON_MAX_BYTES, type StoreApp, type StoreMeta, installOf, platformOf, storeApi } from "@/lib/store";
+import { INSTALL_FIELD_HINT, INSTALL_LABELS, PLATFORM_INSTALLS, hasInstallChoice, installMethodOf } from "@/lib/store-platforms";
 
 import { buttonClass, cx } from "../ui";
 import { dialogClass, inputClass } from "./store-ui";
@@ -13,7 +15,7 @@ import { dialogClass, inputClass } from "./store-ui";
  * 권한은 API 가 판단한다 (올린 사람 또는 JOHNNYSTUDIO_STORE_ADMINS). 끝나면 onSaved·onDone 으로 화면을 새로 읽는다.
  */
 
-/** 앱 정보(이름·소개·설명·분류) 고치기 */
+/** 앱 정보(이름·소개·설명·분류·날짜·설치 방식) 고치기 */
 export function AppEditDialog({
   app,
   meta,
@@ -30,7 +32,8 @@ export function AppEditDialog({
   const ref = useRef<HTMLDialogElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const ids = { name: useId(), summary: useId(), description: useId(), category: useId() };
+  const ids = { name: useId(), summary: useId(), description: useId(), category: useId(), date: useId(), install: useId() };
+  const platform = platformOf(app);
 
   useEffect(() => {
     ref.current?.showModal();
@@ -39,6 +42,7 @@ export function AppEditDialog({
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
+    const date = String(f.get("date") ?? "");
     setBusy(true);
     setError(null);
     const r = await storeApi.editApp(app.code, {
@@ -46,6 +50,10 @@ export function AppEditDialog({
       summary: String(f.get("summary") ?? ""),
       description: String(f.get("description") ?? ""),
       category: String(f.get("category") ?? ""),
+      // 비워 두면 보내지 않는다: 날짜가 그대로 남는다 (ADR-0034)
+      ...(isDay(date) ? { date } : {}),
+      // 설치 방식 (ADR-0035): 고를 수 있는 플랫폼(Android)의 앱만 보낸다
+      ...(hasInstallChoice(platform) ? { install: installMethodOf(platform, String(f.get("install") ?? "")) } : {}),
     });
     if (r.ok) await onSaved();
     setBusy(false);
@@ -80,7 +88,7 @@ export function AppEditDialog({
           <label htmlFor={ids.description} className="block text-sm font-semibold">
             설명
           </label>
-          <textarea id={ids.description} name="description" maxLength={5000} rows={6} defaultValue={app.description} className={cx(inputClass, "mt-2 py-3")} />
+          <textarea id={ids.description} name="description" maxLength={10000} rows={6} defaultValue={app.description} className={cx(inputClass, "mt-2 py-3")} />
         </div>
         <div>
           <label htmlFor={ids.category} className="block text-sm font-semibold">
@@ -94,6 +102,41 @@ export function AppEditDialog({
             ))}
           </select>
         </div>
+        <div>
+          <label htmlFor={ids.date} className="block text-sm font-semibold">
+            날짜
+          </label>
+          <input
+            id={ids.date}
+            name="date"
+            type="date"
+            min={POST_DATE_MIN}
+            max={todayLocal()}
+            defaultValue={isDay(app.date) ? app.date : ""}
+            aria-describedby={`${ids.date}-hint`}
+            className={cx(inputClass, "mt-2 h-11 sm:max-w-56")}
+          />
+          <p id={`${ids.date}-hint`} className="mt-1 text-xs text-fg-subtle">
+            앱을 만든 날입니다. 처음 값은 등록한 날입니다. JohnnyStudio의 공식 앱은 myStory에 이 날짜로 놓입니다.
+          </p>
+        </div>
+        {hasInstallChoice(platform) && (
+          <div>
+            <label htmlFor={ids.install} className="block text-sm font-semibold">
+              설치 방식
+            </label>
+            <select id={ids.install} name="install" defaultValue={installOf(app)} aria-describedby={`${ids.install}-hint`} className={cx(inputClass, "mt-2 h-11 sm:max-w-72")}>
+              {PLATFORM_INSTALLS[platform].map((m) => (
+                <option key={m} value={m}>
+                  {INSTALL_LABELS[m]}
+                </option>
+              ))}
+            </select>
+            <p id={`${ids.install}-hint`} className="mt-1 text-xs text-fg-subtle">
+              {INSTALL_FIELD_HINT}
+            </p>
+          </div>
+        )}
         {error && (
           <p role="alert" className="text-sm text-danger">
             {error}

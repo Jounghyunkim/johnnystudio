@@ -1,16 +1,12 @@
 "use client";
 
-import { ArrowUpRight, Search, Upload, X } from "lucide-react";
-import Link from "next/link";
-import { useEffect, useId, useMemo } from "react";
+import { Search, Upload, X } from "lucide-react";
+import { useEffect, useId, useMemo, useState } from "react";
 
-import { formatBytes } from "@/lib/format";
 import {
-  appHref,
   loadRemote,
   parseStoreQuery,
   type StoreCard,
-  type StoreEntry,
   type StoreMeta,
   type StoreQuery,
   storeApi,
@@ -18,94 +14,36 @@ import {
   toStoreSearch,
   useRemote,
 } from "@/lib/store";
+import { type StorePlatform, platformInfo } from "@/lib/store-platforms";
 import type { OfficialStoreApp } from "@/lib/types";
 import { useLocationSearch } from "@/lib/use-location-search";
 
-import { MsStoreIcon } from "../ms-store-icon";
 import { ButtonLink, cx } from "../ui";
-import { ReviewLink } from "./review-link";
-import { AppIcon, ErrorBox, Loading, Pill } from "./store-ui";
-
-const cardClass =
-  "group relative flex h-full gap-4 rounded-card border border-line bg-surface p-5 transition-colors hover:border-line-strong hover:bg-raised has-[.card-link:focus-visible]:outline-2 has-[.card-link:focus-visible]:outline-offset-2 has-[.card-link:focus-visible]:outline-accent";
-
-/** Library 의 공식 앱. 누르면 Library 상세로 간다 */
-function OfficialCard({ app, categoryLabel }: { app: OfficialStoreApp; categoryLabel: string }) {
-  return (
-    <article className={cardClass}>
-      {app.image ? (
-        <img src={app.image} alt={`${app.title} 아이콘`} width={256} height={256} className="size-14 shrink-0 rounded-2xl bg-raised object-contain" />
-      ) : (
-        <AppIcon code="none" hasIcon={false} name={app.title} className="size-14 shrink-0" />
-      )}
-      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-        <h3 className="flex min-w-0 items-center gap-2 text-base font-semibold text-fg">
-          <Link href={`/library/${app.slug}/`} className="card-link truncate outline-none after:absolute after:inset-0 after:content-['']">
-            {app.title}
-          </Link>
-          <Pill tone="ok">공식</Pill>
-        </h3>
-        <p className="truncate text-xs text-fg-subtle">JohnnyStudio{categoryLabel && ` · ${categoryLabel}`}</p>
-        {app.summary && <p className="line-clamp-2 text-sm leading-relaxed text-fg-muted">{app.summary}</p>}
-        <div className="mt-auto flex items-center justify-between gap-2 pt-1">
-          <p className="font-mono text-xs text-fg-subtle">
-            v{app.version}
-            {app.size !== undefined && ` · ${formatBytes(app.size)}`}
-          </p>
-          {/* z-10: 카드 전체 링크(Library 상세) 위에서 따로 눌리게 */}
-          {app.microsoftStore && (
-            <a
-              href={app.microsoftStore}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="relative z-10 inline-flex h-8 shrink-0 items-center gap-1 rounded-full px-2.5 text-xs font-semibold text-accent hover:bg-accent/10 light:hover:text-accent-hover"
-            >
-              <MsStoreIcon />
-              MS Store
-              <ArrowUpRight aria-hidden="true" className="size-3.5" />
-              <span className="sr-only">: {app.title} (새 탭에서 열림)</span>
-            </a>
-          )}
-        </div>
-      </div>
-    </article>
-  );
-}
-
-function EntryCard({ entry }: { entry: StoreEntry }) {
-  return entry.kind === "official" ? <OfficialCard app={entry.app} categoryLabel={entry.categoryLabel} /> : <Card app={entry.app} />;
-}
-
-function Card({ app }: { app: StoreCard }) {
-  return (
-    <article className={cardClass}>
-      <AppIcon code={app.code} hasIcon={app.has_icon} name={app.name} className="size-14 shrink-0" />
-      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-        <h3 className="truncate text-base font-semibold text-fg">
-          <Link href={appHref(app.code)} className="card-link outline-none after:absolute after:inset-0 after:content-['']">
-            {app.name}
-          </Link>
-        </h3>
-        <p className="truncate text-xs text-fg-subtle">
-          {app.publisher} · {app.category_label}
-        </p>
-        {app.summary && <p className="line-clamp-2 text-sm leading-relaxed text-fg-muted">{app.summary}</p>}
-        <p className="mt-auto pt-1 font-mono text-xs text-fg-subtle">
-          v{app.version} · {formatBytes(app.size)}
-        </p>
-      </div>
-    </article>
-  );
-}
+import { type OfficialTarget, OfficialDeleteDialog, useOfficialDelete } from "./official-delete";
+import { EntryCard } from "./store-cards";
+import { ErrorBox, Loading } from "./store-ui";
 
 /**
  * Store 목록: Library 의 공식 앱(빌드 때 넘겨받아 HTML 에 들어 있다) + 공개된 회원 앱(API).
- * 검색 상태는 주소(?q=&category=&sort=)에 남는다
+ * 검색 상태는 주소(?q=&category=&sort=)에 남는다. platform 이 있으면 그 플랫폼의 앱만 (/store/<플랫폼>/, ADR-0020),
+ * 없으면('전체 앱') 카드에 플랫폼 이름을 함께 보인다. official 은 페이지가 그 플랫폼 것만 골라 넘긴다
  */
-export function StoreBrowser({ official }: { official: readonly OfficialStoreApp[] }) {
+/** librarySlugs: Library 작품과 이어진 앱의 코드 → slug. 즐겨찾기를 Library 카드와 같은 값으로 (ADR-0015) */
+export function StoreBrowser({
+  official,
+  librarySlugs,
+  platform,
+}: {
+  official: readonly OfficialStoreApp[];
+  librarySlugs: Readonly<Record<string, string>>;
+  platform?: StorePlatform;
+}) {
   const [search, setSearch] = useLocationSearch();
   const query = useMemo(() => parseStoreQuery(search), [search]);
-  const apiSearch = toStoreSearch(query);
+  // 공식 앱(Library 작품) 지우기: 운영자, 개발 서버에서만 (official-delete.tsx)
+  const canDeleteOfficial = useOfficialDelete();
+  const [deleting, setDeleting] = useState<OfficialTarget | null>(null);
+  const apiSearch = toStoreSearch(query, platform);
   const key = `list:${apiSearch}`;
   const list = useRemote<{ apps: StoreCard[] }>(key);
   const meta = useRemote<StoreMeta>("meta");
@@ -169,12 +107,6 @@ export function StoreBrowser({ official }: { official: readonly OfficialStoreApp
             <option value="name">이름순</option>
           </select>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <ButtonLink href="/store/new/" variant="secondary">
-            <Upload aria-hidden="true" className="size-4" />앱 올리기
-          </ButtonLink>
-          <ReviewLink />
-        </div>
       </div>
 
       {categories.length > 0 && (
@@ -209,27 +141,34 @@ export function StoreBrowser({ official }: { official: readonly OfficialStoreApp
               {entries.length}개의 앱{membersPending && " · 회원 앱을 불러오는 중…"}
             </p>
             {entries.length > 0 ? (
-              <ul className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+              <ul className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
                 {entries.map((e) => (
                   <li key={e.kind === "official" ? `o:${e.app.slug}` : `m:${e.app.code}`}>
-                    <EntryCard entry={e} />
+                    <EntryCard entry={e} librarySlugs={librarySlugs} showPlatform={!platform} onDeleteOfficial={canDeleteOfficial ? setDeleting : undefined} />
                   </li>
                 ))}
               </ul>
             ) : (
               <div className="rounded-card border border-dashed border-line-strong px-6 py-16 text-center">
                 <p className="font-semibold text-fg">{search ? "찾는 앱이 없습니다" : "아직 공개된 앱이 없습니다"}</p>
-                <p className="mt-2 text-sm text-fg-muted">{search ? "다른 검색어를 쓰거나 분류를 풀어 보세요." : "직접 만든 Windows 프로그램이 있다면 첫 앱을 올려 주세요."}</p>
-                {search && (
+                <p className="mt-2 text-sm text-fg-muted">
+                  {search ? "다른 검색어를 쓰거나 분류를 풀어 보세요." : `직접 만든 ${platform ? platformInfo(platform).label : "앱"}이 있다면 첫 앱을 올려 주세요.`}
+                </p>
+                {search ? (
                   <button type="button" onClick={() => setSearch("")} className="mt-6 text-sm font-semibold text-accent hover:underline">
                     모든 앱 보기
                   </button>
+                ) : (
+                  <ButtonLink href={platform ? `/store/new/?platform=${platform}` : "/store/new/"} variant="secondary" className="mt-6">
+                    <Upload aria-hidden="true" className="size-4" />앱 올리기
+                  </ButtonLink>
                 )}
               </div>
             )}
           </>
         )}
       </div>
+      {deleting && <OfficialDeleteDialog target={deleting} where="Store" onClose={() => setDeleting(null)} />}
     </div>
   );
 }

@@ -3,11 +3,12 @@ title: Screen-REC
 type: desktop-app
 summary: 화면 녹화, 스크린샷, 일정 간격 캡처와 타임랩스를 한 곳에서. 단축키 한 번으로 시작하는 Windows 화면 기록 도구.
 status: live
-date: 2026-11-16
+date: 2026-10-06
 tags: [미디어, 데스크톱]
 icon: /media/screen-rec/icon.png
 requirements: Windows 10/11 (x64), WebView2 런타임 (없으면 설치 중에 자동으로 내려받습니다)
 microsoftStore: https://apps.microsoft.com/detail/9N1FD3N96Q0V?hl=ko-kr&gl=KR
+storeApp: 8SYghujH
 downloads:
   - label: Windows 설치 파일 (x64)
     file: /files/screen-rec/Screen-REC_1.0.0_x64-setup.exe

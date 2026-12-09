@@ -1,16 +1,63 @@
-# 배포 가이드: 홈 서버 M8 (nginx + Cloudflare Tunnel)
+# 배포 가이드: 홈 서버 M8 (nginx, 직접 공개)
 
-> **Last Updated**: 2026-11-24
-> **상태**: 서버 설정 전. 도메인이 정해지면 §2 → §3 → §4 순서로 진행한다. 로그인을 쓰지 않을 동안은 §3 을 미뤄도 된다.
+> **Last Updated**: 2026-12-09
+> **상태**: 출시 빌드 설치됨 (2026-12-05 사용자가 §0 을 실행. 같은 날 확인: 443 → 8081, 릴리스 `20261205-164743`, `johnnystudio-api`·`clamav-freshclam`·`johnnystudio-backup.timer` 동작, 바깥에서 `/admin/`·`/api/docs` 404, CSP·HSTS 헤더).
+> 그 전에는 nginx(443)가 개발 서버(`127.0.0.1:4000`)로 넘겼다. 그때 옮긴 순서가 **§0** 이다. §2~§4 는 그 순서가 가리키는 자세한 절이다.
 > Store(회원 앱, [ADR-0012](../docs/04_architecture/adr/0012-member-store.md))는 §3 다음에 §3-7 을 한다.
 > 결정 배경: [ADR-0002](../docs/04_architecture/adr/0002-deploy-home-server-nginx.md) (릴리스 + current),
-> [ADR-0006](../docs/04_architecture/adr/0006-cloudflare-tunnel.md) (Cloudflare Tunnel), [ADR-0007](../docs/04_architecture/adr/0007-magic-link-auth-api.md) · [ADR-0008](../docs/04_architecture/adr/0008-password-login.md) (회원 API)
+> [ADR-0029](../docs/04_architecture/adr/0029-direct-public-route.md) (직접 공개: nginx 443 → 8081. Cloudflare Tunnel 은 [ADR-0006](../docs/04_architecture/adr/0006-cloudflare-tunnel.md), 나중에 바꿀 수 있다),
+> [ADR-0007](../docs/04_architecture/adr/0007-magic-link-auth-api.md) · [ADR-0008](../docs/04_architecture/adr/0008-password-login.md) (회원 API),
+> [ADR-0031](../docs/04_architecture/adr/0031-build-snapshot.md) (빌드할 때 공개 목록 스냅샷)
+
+## 0. 지금 상태에서 출시 상태로 (2026-12-05)
+
+> sudo 가 필요한 줄은 **사용자가 직접** 터미널에서 실행한다. (AI 도구는 실행하지 않는다)
+> 기존 `arkurator-backend` 사이트 파일과 `/opt/arkurator/` 는 건드리지 않는다. `sudo nginx -t` 가 실패하면 reload 하지 않는다.
+
+### 0-1. 오늘 바로: 개발 서버의 관리 화면·API 명세를 막는다
+
+출시 빌드로 옮기기 전까지, 공개 도메인으로 들어오는 `/admin/`·`/__admin/`(작품 파일을 쓰고 지우는 관리 서버)과 `/api/docs`·`/api/openapi.json`(API 전체 명세)을 막는다.
+집 안에서 `http://192.168.0.206:4000/admin/` 으로 여는 작품 관리 화면은 그대로 된다.
+
+```bash
+cd ~/workspace/JohnnyStudio
+sudo cp -a /etc/nginx/sites-available/johnnystudio.net ~/johnnystudio.net.nginx.bak        # 되돌릴 사본
+sudo install -m 644 deploy/nginx/johnnystudio-dev-guard.conf /etc/nginx/snippets/johnnystudio-dev-guard.conf
+# 443 server 블록의 첫 "location / {" 바로 위에 include 한 줄을 넣는다 (파일에서 처음 나오는 location / 가 443 블록이다)
+sudo sed -i '0,/^    location \/ {/s//    include snippets\/johnnystudio-dev-guard.conf;\n\n    location \/ {/' /etc/nginx/sites-available/johnnystudio.net
+grep -n "dev-guard" /etc/nginx/sites-available/johnnystudio.net                            # 한 줄이 보여야 한다
+sudo nginx -t && sudo systemctl reload nginx
+
+# 확인 (모두 404 여야 한다. 홈은 200)
+for p in /admin/ /__admin/ /api/docs /api/openapi.json; do curl -s -o /dev/null -w "%{http_code} $p\n" "https://johnnystudio.net$p"; done
+curl -s -o /dev/null -w "%{http_code} /\n" https://johnnystudio.net/
+```
+
+되돌리기: `sudo cp ~/johnnystudio.net.nginx.bak /etc/nginx/sites-available/johnnystudio.net && sudo nginx -t && sudo systemctl reload nginx`
+
+### 0-2. 출시 빌드로 옮기기 (순서대로)
+
+| 차례 | 할 일 | 절 |
+|---|---|---|
+| 1 | 배포 폴더 `/opt/johnnystudio` 만들기 | §2-1 |
+| 2 | PostgreSQL 역할·DB, `api.env`, API 서비스(8082) | §3-1 ~ §3-3 |
+| 3 | Store·Story 폴더, ClamAV 설치 | §3-7 의 1·2번, §3-9 의 1번 |
+| 4 | 개발 서버를 끄고, 개발 DB·파일을 운영으로 옮기기 | §3-11 |
+| 5 | API 다시 시작, 첫 배포 (`./deploy/deploy.sh`) | §2-2 |
+| 6 | 정적 사이트 nginx(8081) 설치, 서버 안에서 확인 | §2-3, §3-4 |
+| 7 | 바깥 주소(443)를 개발 서버에서 8081 로 돌리기 | §4 |
+| 8 | 백업 타이머 | §3-12 |
+| 9 | 메일 발송 설정 (가입·비밀번호 재설정) | §3-5 |
+| 10 | 출시 체크리스트의 나머지 (검색 차단은 2026-12-08 에 풀었다: 배포한 뒤 Search Console 확인·사이트맵 제출) | §7 |
+
+- 7번을 하기 전까지 방문자는 계속 개발 서버를 본다. 1~6번은 방문자에게 영향이 없다 (4번에서 개발 서버를 끄는 동안만 사이트가 멈춘다. 4→7 을 이어서 한다).
+- 7번 뒤에는 `./scripts/dev.sh` 를 공개 주소 없이(기본 `localhost:3000`) 개발할 때만 띄운다.
 
 ## 1. 구조
 
 ```
-[방문자] ─HTTPS─▶ Cloudflare ─Tunnel─▶ cloudflared (M8) ─▶ nginx 127.0.0.1:8081 ─┬▶ /opt/johnnystudio/current
-                                                               (Arkurator 의 80/443 과 따로 논다) └▶ /api/ → 127.0.0.1:8082 (johnnystudio-api)
+[방문자] ─HTTPS─▶ nginx 443 (johnnystudio-front.conf, Let's Encrypt) ─▶ nginx 127.0.0.1:8081 ─┬▶ /opt/johnnystudio/current
+                  (Arkurator 의 사이트 파일과 따로다. server_name 으로 갈린다)   (johnnystudio.conf) └▶ /api/ → 127.0.0.1:8082 (johnnystudio-api)
                                                                                                     └▶ PostgreSQL DB johnnystudio
 
 /opt/johnnystudio/
@@ -20,6 +67,8 @@
 ├── current → releases/20261106-101500    ← nginx root. 이 링크만 바꿔서 배포·롤백한다
 ├── files/                   ← 다운로드 파일 (exe·zip·사진). 배포와 상관없이 유지된다 → /files/
 ├── store/                   ← Store 에 회원이 올린 파일 (uploads·files·icons). API 만 쓴다. 바깥에서 직접 열 수 없다
+├── story/                   ← 운영자가 올린 영상·썸네일·글꼴 (§3-9, §3-10)
+├── backups/                 ← DB 덤프와 올린 파일의 사본 (§3-12, 권한 700)
 └── api.env                  ← 회원 API 운영 설정·비밀값 (권한 600, 커밋하지 않는다)
 ```
 
@@ -27,8 +76,12 @@
 |---|---|
 | `deploy.sh` | 검사·출시 빌드 → 새 릴리스로 복사 → `current` 교체 → 오래된 릴리스 정리 |
 | `rollback.sh` | `current` 를 이전 릴리스(또는 지정한 릴리스)로 되돌린다 |
-| `nginx/johnnystudio.conf` | nginx 사이트 설정 템플릿 (`__DOMAIN__` 을 실제 도메인으로 바꿔서 쓴다) |
-| `cloudflared/config.yml.example` | Cloudflare Tunnel 설정 예시 |
+| `nginx/johnnystudio.conf` | 사이트 설정 템플릿: 127.0.0.1:8081 에서 정적 파일·`/api/`·보안 헤더 (`__DOMAIN__` 을 실제 도메인으로 바꿔서 쓴다) |
+| `nginx/johnnystudio-front.conf` | 바깥에서 받는 443 블록 템플릿: TLS 를 풀고 8081 로 넘긴다 (직접 공개, ADR-0029) |
+| `nginx/johnnystudio-dev-guard.conf` | 개발 서버를 공개하는 동안 `/admin/`·API 명세를 막는 조각 (§0-1) |
+| `backup.sh` · `systemd/johnnystudio-backup.{service,timer}` | DB 덤프 + 올린 파일 사본, 하루 한 번 (§3-12) |
+| `../scripts/copy-dev-data.sh` | 개발 DB·파일을 운영으로 옮긴다 (1회, §3-11) |
+| `cloudflared/config.yml.example` | Cloudflare Tunnel 설정 예시 (지금은 쓰지 않는다, §4-B) |
 | `systemd/johnnystudio-api.service` | 회원·Store API 서비스 (작업 폴더의 `api/.venv` 에서 uvicorn, 127.0.0.1:8082). `/opt/johnnystudio/store` 에만 쓸 수 있다 |
 | `api.env.example` | 회원 API 운영 설정 예시 → `/opt/johnnystudio/api.env` |
 
@@ -53,7 +106,7 @@ cd ~/workspace/JohnnyStudio
 ### 2-3. nginx 사이트 추가
 
 ```bash
-DOMAIN=johnnystudio.net    # ← 실제 도메인으로 바꾼다 [확인 필요: ideation §9-1]
+DOMAIN=johnnystudio.net
 sed "s/__DOMAIN__/$DOMAIN/g" deploy/nginx/johnnystudio.conf \
   | sudo tee /etc/nginx/sites-available/johnnystudio >/dev/null
 sudo ln -s /etc/nginx/sites-available/johnnystudio /etc/nginx/sites-enabled/johnnystudio
@@ -65,6 +118,7 @@ curl -sI -H "Host: $DOMAIN" http://127.0.0.1:8081/ | head -5
 
 - `nginx -t` 가 실패하면 reload 하지 않는다. Arkurator 백엔드도 같은 nginx 를 쓴다.
 - 이 사이트는 `127.0.0.1:8081` 에서만 듣는다. 기존 `arkurator-backend`(80/443)와 포트가 달라서 서로 영향을 주지 않는다.
+- 여기까지는 바깥에 보이지 않는다. 바깥 주소(443)를 이 사이트로 돌리는 것은 §4 다.
 
 ## 3. 회원 API (로그인) 1회 설정
 
@@ -159,9 +213,9 @@ sudo systemctl restart johnnystudio-api
 ### 3-6. 확인
 
 1. `https://<도메인>/signup/` 에서 내 주소를 넣는다 → 인증 메일이 온다 (스팸함도 본다)
-2. 메일의 링크를 열고 **계속하기** → 비밀번호를 정한다 → "가입을 마쳤습니다"
+2. 메일의 링크를 열고 **계속하기** → 표시 이름과 비밀번호를 정한다 → "가입을 마쳤습니다" (Home · My Studio로 · 계정 보기 버튼. 헤더의 계정 버튼에 표시 이름이 보인다)
 3. 로그아웃한 뒤 `/login/` 에서 이메일 + 비밀번호로 로그인된다. 이때는 메일이 필요 없다
-4. `/login/reset/` 으로 재설정 메일이 오고, 새 비밀번호를 정할 수 있다. `/account/` 에서 비밀번호 변경·로그아웃·탈퇴가 된다
+4. `/login/reset/` 으로 재설정 메일이 오고, 새 비밀번호를 정할 수 있다. `/account/` 에서 로그아웃, `/settings/#account`(설정 › 계정 설정)에서 비밀번호 변경·탈퇴가 된다
 
 ### 3-7. Store (회원 앱 올리기) 1회 설정
 
@@ -169,8 +223,8 @@ sudo systemctl restart johnnystudio-api
 흐름과 결정 배경: [Store 기능 명세](../docs/02_planning/features/store.md), [ADR-0012](../docs/04_architecture/adr/0012-member-store.md).
 
 ```bash
-# 1) 파일 폴더 (API 서비스 계정만 쓴다)
-sudo install -d -m 750 -o jounghyun-kim -g jounghyun-kim /opt/johnnystudio/store
+# 1) 파일 폴더 (API 서비스 계정만 쓴다). 그 안의 files/ 만 nginx(www-data)가 읽는다: API 가 폴더 751·파일 644 로 맞춘다 (store/files.py 의 let_nginx_read)
+sudo install -d -m 755 -o jounghyun-kim -g jounghyun-kim /opt/johnnystudio/store
 
 # 2) ClamAV: clamscan 과 시그니처 자동 갱신(freshclam). 상주 검사 데몬(clamd)은 쓰지 않는다
 sudo apt install clamav clamav-freshclam
@@ -181,6 +235,8 @@ clamscan --version                               # ClamAV 1.x/<시그니처 번�
 #    JOHNNYSTUDIO_STORE_ADMINS=운영자@example.com
 
 # 4) nginx 템플릿을 다시 설치한다 (§2-3). /api/store/uploads · /api/showroom/uploads(Showroom 그림) · /_store_files/ 가 새로 들어 있다
+#    2026-11-25 (ADR-0013): /api/store/apps · /api/showroom/services (본문 128k, 그림 요청 제한 johnnystudio_media) 도 새로 들어 있다.
+#    이미 설치했다면 다시 설치하고 sudo nginx -t && sudo systemctl reload nginx
 # 5) API 서비스 설정을 다시 설치한다 (ReadWritePaths 가 새로 들어 있다)
 sudo install -m 644 deploy/systemd/johnnystudio-api.service /etc/systemd/system/
 sudo systemctl daemon-reload && sudo systemctl restart johnnystudio-api
@@ -196,13 +252,170 @@ curl -s -H "Host: $DOMAIN" http://127.0.0.1:8081/api/store/meta    # "scanner":t
 2. 운영자 계정으로 `/store/manage/` → 검사 결과가 '탐지 없음'인지 본다 → **승인하고 공개**
 3. 로그아웃한 브라우저에서 `/store/` 에 앱이 보이고, 내려받은 파일의 SHA-256 이 화면 값과 같다
 4. 내려받기 응답 헤더: `curl -sI -H "Host: $DOMAIN" "http://127.0.0.1:8081/api/store/apps/<코드>/releases/<번호>/download"` →
-   `content-type: application/octet-stream`, `content-disposition: attachment; …`, `x-content-type-options: nosniff`
+   `HTTP/1.1 200`, `content-type: application/octet-stream`, `content-length: <파일 크기>`, `content-disposition: attachment; …`, `x-content-type-options: nosniff`
+   (403 이면 nginx 가 파일을 못 읽는 것이다: §8 문제 해결)
 5. `http://127.0.0.1:8081/_store_files/<아무 값>` 은 404 (바깥에서 직접 열 수 없다)
 6. Showroom: 일반 회원으로 `/showroom/new/` 에서 서비스 하나를 소개하고 화면 그림을 넣는다 → 운영자가 `/store/manage/` 아래 Showroom 절에서 승인 → `/showroom/` 에 보인다
 
 문제가 생기면 `JOHNNYSTUDIO_STORE_UPLOADS_OPEN=0` 으로 새 업로드를 막고 API 를 다시 시작한다. 이미 공개된 앱은 그대로 받을 수 있다.
 
-## 4. Cloudflare Tunnel 로 공개
+### 3-8. 공식 앱·서비스를 운영 DB 로 옮기기 (1회, ADR-0014)
+
+운영자 작품(Store 의 Windows 앱, Showroom 의 웹 서비스)도 DB 에서 관리한다. 운영 DB 를 만든 뒤(§3-1~3-7) 한 번 돌린다. 여러 번 돌려도 된다.
+작품 파일의 `storeApp`·`showroomService` 코드로 같은 코드를 만들어서, Library 카드의 Store·Showroom 링크(ADR-0015)가 그대로 맞는다.
+
+```bash
+# 0) 운영자 이메일로 사이트에 한 번 로그인(가입)해 둔다 (주인이 될 계정)
+# 1) 미리 보기: 무엇을 옮길지만 본다 (DB·작품 파일을 바꾸지 않는다)
+JOHNNYSTUDIO_ENV_FILE=/opt/johnnystudio/api.env JOHNNYSTUDIO_FILES_DIR=/opt/johnnystudio/files ./scripts/import-official.sh --dry-run
+# 2) 옮긴다 (설치 파일은 /opt/johnnystudio/files 에서 /opt/johnnystudio/store/files 로 복사, ClamAV 검사)
+JOHNNYSTUDIO_ENV_FILE=/opt/johnnystudio/api.env JOHNNYSTUDIO_FILES_DIR=/opt/johnnystudio/files ./scripts/import-official.sh
+```
+
+- API 서비스 계정이 `/opt/johnnystudio/store` 에 쓸 수 있는 사용자로 돌린다 (§3-7 의 1번)
+- 운영 DB 에는 작품 파일의 **처음 버전**이 들어간다. 개발 DB 에서 올린 새 버전은 운영의 Store 에서 다시 올린다
+- 확인: 로그아웃한 브라우저에서 `/store/` 의 앱마다 '공식' 표시, `/library/` 의 카드가 13개이고 누르면 그 Store 앱·Showroom 서비스 화면으로 간다
+
+### 3-9. Story 영상 (운영자가 올리는 영상, 1회 설정, ADR-0021)
+
+운영자가 `/story/video/` 에서 영상 파일을 올리거나 YouTube 주소를 넣는다. 올리는 사람은 §3-7 의 `JOHNNYSTUDIO_STORE_ADMINS` 와 같다.
+흐름과 결정 배경: [Story 영상 기능 명세](../docs/02_planning/features/story-video.md), [ADR-0021](../docs/04_architecture/adr/0021-story-videos-in-api.md).
+
+```bash
+# 1) 영상 폴더 (API 서비스 계정만 쓴다). 그 안의 videos/ 만 nginx(www-data)가 읽는다 (§3-7 과 같다). 영상 파일이 쌓이므로 디스크 여유를 본다
+sudo install -d -m 755 -o jounghyun-kim -g jounghyun-kim /opt/johnnystudio/story
+df -h /opt/johnnystudio
+
+# 2) nginx 템플릿을 다시 설치한다 (§2-3). 새로 들어 있다 (2026-12-01):
+#    limit_req_zone johnnystudio_story_upload, /api/story/uploads (본문 9m), /api/story/videos (본문 128k, 영상·썸네일은 johnnystudio_media), /_story_videos/ (internal)
+#    sudo nginx -t && sudo systemctl reload nginx
+
+# 3) API 서비스 설정을 다시 설치한다 (ReadWritePaths 에 /opt/johnnystudio/story 가 새로 들어 있다)
+sudo install -m 644 deploy/systemd/johnnystudio-api.service /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl restart johnnystudio-api
+```
+
+확인 (서버 안에서):
+
+```bash
+curl -s -H "Host: $DOMAIN" http://127.0.0.1:8081/api/story/meta    # "video_max_bytes":2147483648 …
+```
+
+1. 운영자 계정으로 `/story/video/` → **영상 넣기** → 짧은 MP4 하나를 올리고 제목·설명을 쓴 뒤 '영상 넣기' → 영상 화면에서 재생된다
+2. 영상 화면에서 원하는 장면에 멈추고 **지금 장면을 썸네일로** → 목록 카드에 그 장면이 보인다
+3. 로그아웃한 브라우저에서 `/story/video/` 에 영상이 보이고 재생·앞뒤로 넘기기(구간 요청)가 된다
+4. 영상 응답 헤더: `curl -sI -H "Host: $DOMAIN" -H "Range: bytes=0-99" http://127.0.0.1:8081/api/story/videos/<코드>/file` →
+   `206`, `content-type: video/mp4`, `content-range: bytes 0-99/…`, `cache-control: private, max-age=86400`, `x-content-type-options: nosniff`
+5. `http://127.0.0.1:8081/_story_videos/<아무 값>` 은 404, 비공개로 돌린 영상의 `…/file` 은 로그아웃한 브라우저에서 404
+6. **영상 넣기 → YouTube 영상**에 YouTube 주소를 넣으면 몇 초 안에 제목·설명·날짜가 채워진다 ([ADR-0023](../docs/04_architecture/adr/0023-youtube-autofill.md)).
+   API 서버가 `https://www.youtube.com` 에 직접 요청한다 (설정·키 없음). 안 채워지면 `journalctl -u johnnystudio-api | grep YouTube` 의 경고를 본다:
+   '페이지 상태 0' 은 서버에서 YouTube 에 닿지 못한 것(방화벽·DNS), 'oEmbed 만 썼다'는 YouTube 영상 페이지의 형식이 바뀐 것이다. 어느 쪽이든 제목·설명을 직접 쓰면 된다
+
+- 백업: `/opt/johnnystudio/story/videos` 와 `thumbs` 를 DB 백업과 함께 `[확인 필요: 주기]`. `uploads/`·`tmp/` 는 백업하지 않는다 (24시간 뒤 지운다)
+- 브라우저가 못 여는 코덱(HEVC .mov 등)은 재생되지 않는다. H.264(MP4)·VP9(WebM)로 올린다
+
+### 3-10. Story 글 (운영자의 손글씨 글, 따로 할 설정 없음, ADR-0024)
+
+운영자가 `/story/article/handwriting/` 에서 손글씨 글꼴 파일(.ttf .otf .woff2, 8MB)을 서체로 올리고 `/story/article/new/` 에서 글을 쓴다. 올리는 사람은 §3-7 의 `JOHNNYSTUDIO_STORE_ADMINS` 와 같다.
+흐름과 결정 배경: [Story 글 기능 명세](../docs/02_planning/features/story-article.md), [ADR-0024](../docs/04_architecture/adr/0024-story-posts-handwriting-font.md).
+
+- **새로 할 설정이 없다** (§3-9 를 마친 서버 기준). 글꼴 파일은 `/opt/johnnystudio/story/fonts` 에 두고(서체를 처음 올릴 때 API 가 만든다, §3-9 의 `ReadWritePaths` 안이다),
+  올리기는 §3-9 의 `/api/story/uploads` location(본문 9m)을 쓰고, 글·글꼴 파일 응답은 `/api/` 기본 location 으로 나간다. nginx·systemd·`api.env` 는 바뀌지 않는다
+- 테이블 `story_fonts`·`story_posts` 는 API 가 시작할 때 만든다 (배포 뒤 `johnnystudio-api` 가 다시 시작되면 생긴다) `[확인 필요: 운영 PostgreSQL 에서]`
+- 글 본문은 3,000자까지다. `/api/` 의 본문 한도(16k) 안에 들어가게 정한 값이라, 한도를 올리려면 `/api/story/posts` location 에 `client_max_body_size` 를 더해야 한다
+- 확인: `curl -s -H "Host: $DOMAIN" http://127.0.0.1:8081/api/story/post-meta` → `"body_max":3000 …`. 운영자 계정으로 내 손글씨 → 서체 올리기 → 글 쓰기 → 로그아웃한 브라우저에서 글이 손글씨로 보인다.
+  글꼴 파일 응답 헤더: `curl -sI -H "Host: $DOMAIN" "http://127.0.0.1:8081/api/story/fonts/<코드>/file"` → `Content-Type: font/ttf`(또는 `font/otf`·`font/woff2`), `X-Content-Type-Options: nosniff`. 공개 글이 쓰지 않는 서체는 로그아웃한 브라우저에서 404
+- **글꼴 파일은 공개된다**: 공개 글과 함께 누구나 내려받을 수 있다. 서명처럼 흉내 내면 안 되는 글씨는 글꼴에 넣지 않는다
+- 백업: `/opt/johnnystudio/story/fonts` 를 DB 백업과 함께 (글은 DB 에, 글꼴 파일은 이 폴더에 있다) `[확인 필요: 주기]`
+
+### 3-11. 개발 DB·파일을 운영으로 옮기기 (1회)
+
+출시 전까지 운영자가 사이트 화면에서 넣은 것(회원 계정, Store 앱 12개·버전, Showroom 서비스 4개, Story 영상 26개, 즐겨찾기, myStory 의 부모 노드)은
+개발 DB(`api/data/dev.sqlite3`)와 `api/data/{store,story}` 에만 있다. 운영 DB 가 **비어 있을 때** 한 번 옮긴다 (§3-8 의 '작품 파일의 처음 버전 넣기'를 대신한다).
+
+```bash
+cd ~/workspace/JohnnyStudio
+# 0) 개발 서버(./scripts/dev.sh)를 끈다: 옮기는 동안 새로 넣은 것이 빠지지 않게. §3-1·§3-2, §3-7 의 1번, §3-9 의 1번을 먼저 해 둔다
+# 1) 미리 보기: 옮길 줄 수와 파일 크기만 본다 (운영 DB·폴더를 바꾸지 않는다)
+./scripts/copy-dev-data.sh --dry-run
+# 2) 옮긴다
+./scripts/copy-dev-data.sh
+# 3) API 를 다시 시작하고 확인한다
+sudo systemctl restart johnnystudio-api
+curl -s http://127.0.0.1:8082/api/store/apps?official=true | head -c 200
+```
+
+- 운영 DB 에 이미 줄이 있으면 멈춘다 (덮어쓰지 않는다). 다시 하려면 운영 DB 를 비운 뒤에 한다
+- 로그인 세션·메일 링크·올리다 만 파일은 옮기지 않는다. 운영에서는 같은 이메일·비밀번호로 다시 로그인한다
+- `api.env` 의 `JOHNNYSTUDIO_STORE_ADMINS` 에 운영자 이메일이 있어야 옮긴 앱·서비스가 '공식'으로 보인다 (§3-7 의 3번)
+- 2026-12-05 에 개발 DB 로 시험했다 (SQLite → SQLite, 83줄, 줄 수 일치). **PostgreSQL 로 옮기는 것은 아직 실행해 보지 못했다** `[확인 필요]`: 옮긴 뒤 `/store/`·`/showroom/`·`/story/video/` 의 개수(12·4·26)를 본다
+- ClamAV 를 설치한 뒤에는 `/store/manage/` 의 '최근 공개한 앱'에서 **공개한 버전 모두 다시 검사**(또는 버전마다 **다시 검사**)를 눌러 검사 결과를 채운다 (개발 서버에는 검사기가 없어서 '검사 안 함'으로 남아 있다).
+  이 버튼은 2026-12-05 에 넣었다 (그 전에는 검토 대기 버전에만 '다시 검사'가 있어서 이미 공개된 버전은 누를 곳이 없었다). 한 번에 하나씩 검사하고, 탐지되면 그 버전은 바로 반려되고 파일이 지워진다
+
+### 3-12. 백업 (DB 덤프 + 올린 파일, 하루 한 번)
+
+```bash
+cd ~/workspace/JohnnyStudio
+install -d -m 700 /opt/johnnystudio/backups
+./deploy/backup.sh                 # 한 번 돌려 본다: db/johnnystudio-<시각>.sql.gz 와 files/{store,story}
+./deploy/backup.sh --list
+
+# 매일 새벽 4시 무렵 자동으로
+sudo install -m 644 deploy/systemd/johnnystudio-backup.service deploy/systemd/johnnystudio-backup.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now johnnystudio-backup.timer
+systemctl list-timers johnnystudio-backup.timer --no-pager
+```
+
+- DB 덤프는 최근 14일치만 남긴다 (`JOHNNYSTUDIO_BACKUP_KEEP_DAYS`). 이 값을 정하면 개인정보처리방침 §4 의 '백업 보관 기간'에 적는다 `[확인 필요]`
+- **같은 디스크의 사본은 디스크가 고장 나면 함께 사라진다.** `/opt/johnnystudio/backups` 를 다른 기기·외장 디스크로 한 번 더 복사할 방법을 정한다 `[확인 필요]`. 덤프에는 회원 이메일과 비밀번호 해시가 있으므로 밖으로 옮길 때는 암호화한다
+- 되살리기 (운영 DB 를 덤프 시점으로 되돌린다. 먼저 API 를 멈춘다):
+
+  ```bash
+  sudo systemctl stop johnnystudio-api
+  sudo -u postgres dropdb johnnystudio && sudo -u postgres createdb -O johnnystudio johnnystudio
+  gunzip -c /opt/johnnystudio/backups/db/johnnystudio-<시각>.sql.gz | psql "postgresql://johnnystudio:<비밀번호>@127.0.0.1:5432/johnnystudio"
+  rsync -a /opt/johnnystudio/backups/files/store/ /opt/johnnystudio/store/ && rsync -a /opt/johnnystudio/backups/files/story/ /opt/johnnystudio/story/
+  sudo systemctl start johnnystudio-api
+  ```
+
+- 2026-12-05: 스크립트는 가짜 `pg_dump` 로만 시험했다. 운영 PostgreSQL 에서의 덤프와 되살리기는 설치한 뒤 한 번 해 본다 `[확인 필요]`
+- 스키마를 바꾸는 배포부터는 마이그레이션(Alembic)이 필요하다 (`api/app/db.py` 머리말, ADR-0008): 운영 DB 는 스키마가 코드와 다르면 API 가 시작을 멈춘다. 그 배포 전에 백업을 한 번 돌린다
+
+## 4. 인터넷에 공개 (직접: nginx 443 → 8081)
+
+지금 쓰는 길을 그대로 둔다 ([ADR-0029](../docs/04_architecture/adr/0029-direct-public-route.md)): DNS 가 집 공인 IP 를 가리키고, 공유기가 80/443 을 M8 로 넘기고, nginx 가 Let's Encrypt 인증서로 받는다.
+바꾸는 것은 443 블록이 넘기는 곳 하나다: 개발 서버(`127.0.0.1:4000`) → 정적 사이트(`127.0.0.1:8081`, §2-3).
+
+```bash
+cd ~/workspace/JohnnyStudio
+DOMAIN=johnnystudio.net
+# 먼저 서버 안에서 8081 이 제대로 답하는지 본다 (§2-3, §3-4)
+curl -sI -H "Host: $DOMAIN" http://127.0.0.1:8081/ | head -3
+curl -s  -H "Host: $DOMAIN" http://127.0.0.1:8081/api/health
+
+sudo cp -a /etc/nginx/sites-available/johnnystudio.net ~/johnnystudio.net.nginx.bak2       # 되돌릴 사본
+sed "s/__DOMAIN__/$DOMAIN/g" deploy/nginx/johnnystudio-front.conf | sudo tee /etc/nginx/sites-available/johnnystudio.net >/dev/null
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+확인 (바깥 주소로):
+
+```bash
+curl -sI https://$DOMAIN/ | grep -i -E "^HTTP|content-security-policy|strict-transport|x-content-type|x-powered-by"   # CSP·HSTS 가 있고 x-powered-by 는 없다
+curl -s  https://$DOMAIN/api/health                                   # {"ok":true}
+for p in /admin/ /api/docs /api/openapi.json; do curl -s -o /dev/null -w "%{http_code} $p\n" "https://$DOMAIN$p"; done   # 모두 404
+```
+
+- 화면 오른쪽 아래의 Next.js 개발 표시(검은 원의 N)가 사라졌는지, 로그인·내려받기·영상 재생이 되는지 브라우저로 본다
+- 되돌리기: `sudo cp ~/johnnystudio.net.nginx.bak2 /etc/nginx/sites-available/johnnystudio.net && sudo nginx -t && sudo systemctl reload nginx` (개발 서버가 떠 있어야 한다)
+- HSTS 는 1주(`max-age=604800`)로 시작한다. 한 달쯤 문제가 없으면 `johnnystudio-front.conf` 의 값을 `31536000` 으로 올려 다시 설치한다
+- 인증서 갱신은 certbot 타이머가 한다 (`systemctl list-timers | grep certbot`). 이 파일을 다시 쓰지 않는다
+- 방문자 IP: 443 블록이 `CF-Connecting-IP` 헤더에 방문자 IP 를 넣어 넘기고, 8081 블록이 그 값을 읽는다 (요청 제한·로그). 이름은 Tunnel 과 같은 설정을 쓰려고 그대로 뒀다
+
+### 4-B. (나중에, 선택) Cloudflare Tunnel 로 바꾸기
+
+집 공인 IP 를 숨기고 싶어지면 쓴다 ([ADR-0006](../docs/04_architecture/adr/0006-cloudflare-tunnel.md), ADR-0029 의 재검토 조건). 바꾸면 개인정보처리방침 §3 의 '네트워크' 줄도 고친다.
 
 > 먼저 도메인의 DNS(네임서버)를 Cloudflare 로 옮겨 둔다. 명령과 패키지 이름은 Cloudflare 문서로 한 번 더 확인한다 `[확인 필요]`.
 
@@ -242,6 +455,8 @@ Cloudflare 대시보드에서 다음을 켠다: **Always Use HTTPS**, **HSTS**(�
 ```
 
 - 배포 전에 `scripts/check.sh` 가 자동으로 돈다 (타입·린트·테스트·출시 빌드·빌드 결과 검사). 실패하면 배포하지 않는다.
+- 빌드할 때 운영 API(8082)에서 공개 목록(공식 앱·서비스·영상)을 읽어 홈·Library·myStory 의 HTML 을 미리 채운다 ([ADR-0031](../docs/04_architecture/adr/0031-build-snapshot.md)).
+  API 서비스가 설치돼 있는데 읽지 못하면 배포를 멈춘다. **사이트 화면에서 앱·영상을 넣거나 고친 뒤에는 배포를 한 번 돌리면** 처음 받는 HTML 에도 반영된다 (돌리지 않아도 브라우저가 곧 맞춘다).
 - 출시 빌드에는 `draft: true` 인 콘텐츠가 들어가지 않는다. `SHOW_DRAFTS=1` 이 켜져 있으면 배포를 거부한다.
 - `web/`·`content/` 에 커밋되지 않은 변경이 있으면 경고만 하고 배포한다. 되도록 커밋한 뒤 배포한다 (릴리스의 `.release` 에 커밋 해시가 남는다).
 - 정적 파일이라 nginx reload 는 필요 없다.
@@ -267,12 +482,12 @@ install -D -m 644 ~/build/hw-monitor-1.2.0-setup.exe /opt/johnnystudio/files/har
 ## 7. 출시 체크리스트
 
 - [ ] 자리표시 콘텐츠를 실제 콘텐츠로 교체: `grep -rn "TODO(" web/src content` 결과에서 `TODO(launch)` 만 남을 때까지
-- [x] `web/public/robots.txt` 를 `Allow: /` 로, `web/src/app/layout.tsx` 의 `robots` 메타를 색인 허용으로 (2026-12-08 `5d7164d`)
-- [x] `sitemap.xml`(`web/src/app/sitemap.ts`), `<link rel="canonical">`, Open Graph — 2026-12-08 `5d7164d`
-  - 새 고정 페이지를 만들면 `sitemap.ts` 의 `PAGES` 에 한 줄 더한다
-- [ ] Open Graph 이미지 1200×630 (`web/public/og.png`) 을 저장소에 넣기 — 2026-12-08 확인: 라이브에는 있고(`https://johnnystudio.net/og.png`, 60KB) 저장소에는 없다 (메타는 이미 이 주소를 가리킨다)
-- [ ] 배포 후 Google Search Console 확인·사이트맵 제출: `https://johnnystudio.net/`(메타태그·HTML 파일·DNS TXT) 또는 `johnnystudio.net` 도메인(DNS TXT). 확인 값은 `web/src/lib/seo.ts`
-- [ ] Cloudflare: HTTPS 동작, HTTP → HTTPS 리다이렉트
+- [x] `sitemap.xml`(`web/src/app/sitemap.ts`), `<link rel="canonical">`, Open Graph·Twitter 카드와 공유 그림(`web/public/og.png`), `favicon.ico` (2026-12-05)
+  - 새 공개 페이지를 만들면 `app/sitemap.ts` 의 `pages` 에 한 줄 더한다
+- [x] 바깥 주소가 출시 빌드를 내준다 (§4 의 확인: CSP·HSTS 헤더, `/admin/` 404. 2026-12-05)
+- [x] 검색 차단을 풀었다: `web/src/lib/site-url.ts` 의 `SITE_INDEXABLE` 이 `true` 다 (2026-12-08 `5d7164d` 의 결정을 2026-12-09 병합에서 이 값으로 옮겼다).
+      `robots.txt`(`app/robots.ts`)가 `/api/` 만 막고 Sitemap 줄을 알리며, 페이지의 `noindex` 가 빠진다. **배포해야 방문자·검색엔진에 보인다**
+- [ ] 배포 후 Google Search Console 확인·사이트맵 제출: `https://johnnystudio.net/`(메타태그·HTML 파일·DNS TXT) 또는 `johnnystudio.net` 도메인(DNS TXT). 확인 값은 `web/src/lib/site-url.ts` 의 `GOOGLE_SITE_VERIFICATION`
 - [ ] 브라우저 개발자 도구 콘솔에 CSP 위반 경고가 없는지 확인 (특히 영상 재생)
 - [ ] 모바일 화면 확인 (가로 스크롤 없음), 키보드만으로 메뉴·검색·즐겨찾기·사진 보기
 - [ ] 회원: 메일 발송 설정(§3-5)과 실제 메일 수신 확인, 개인정보처리방침의 운영자·연락처·발송 업체 채우기 (`content/pages/privacy.md`)
@@ -285,8 +500,9 @@ install -D -m 644 ~/build/hw-monitor-1.2.0-setup.exe /opt/johnnystudio/files/har
 
 | 증상 | 확인할 것 |
 |---|---|
-| 502 (Cloudflare) | `systemctl status cloudflared`, `curl -sI -H "Host: $DOMAIN" http://127.0.0.1:8081/` |
+| 502 Bad Gateway | `curl -sI -H "Host: $DOMAIN" http://127.0.0.1:8081/` (8081 사이트가 설치됐는가, §2-3), `sudo tail /var/log/nginx/error.log` |
 | 403 Forbidden | `ls -ld /opt/johnnystudio /opt/johnnystudio/current/`: 다른 사용자에게 읽기(r)·실행(x) 권한이 있는가 |
+| Store 내려받기·Story 영상이 403 | `sudo tail /var/log/nginx/johnnystudio.error.log` 에 `open() … (13: Permission denied)`: nginx(www-data)가 파일을 못 읽는다. `namei -l /opt/johnnystudio/store/files/<키>` 로 `/opt/johnnystudio/store` 는 다른 계정에 x, `files/` 는 751, 파일은 644 인지 본다. API 를 다시 시작한 뒤 한 번 더 받으면 API 가 맞춘다. 바로 고치려면 `chmod 751 /opt/johnnystudio/store/files && chmod 644 /opt/johnnystudio/store/files/*` (2026-12-05) |
 | 다운로드 404 | `/opt/johnnystudio/files/<slug>/<파일명>` 이 `file:` 경로와 같은가 |
 | 영상이 안 나온다 | 콘솔의 CSP 경고. `frame-src`·`img-src` 에 YouTube 주소가 있는가 |
 | 로그인 화면: "회원 서버에 연결할 수 없습니다" | `systemctl status johnnystudio-api`, `curl -s http://127.0.0.1:8082/api/health`, nginx 의 `/api/` 설정(§3-4) |
@@ -299,8 +515,13 @@ install -D -m 644 ~/build/hw-monitor-1.2.0-setup.exe /opt/johnnystudio/files/har
 
 `~/workspace/myclaudeinspector` (GitHub `Jounghyunkim/myclaudeinspector`). Library 작품 `my-claude-inspector`. 웹은 Vercel(`myclaudeinspector.vercel.app`)에도 있고, M8 에서 같은 Supabase 로 하나 더 띄운다 (2026-11-24).
 
-- **앱은 `127.0.0.1:3300` 에서만 듣는다.** `screen` 세션 `MyClaudeInspector` 안에서 `next start` (출시 빌드). Bun 1.3.6 은 `~/.local/bin/bun`
-- **공개는 랭킹·다운로드만.** 대시보드(`/`)·`/trends`·`/learn/…` 은 주소에 적힌 서버 PC 의 폴더를 읽어서, 열면 운영자의 Claude 정보가 보인다.
+- **앱은 `0.0.0.0:3300` 에서 듣는다** (2026-11-28 사용자 결정: `http://124.62.127.119:3300/` 로 바로 열고 **모든 화면을 공개**한다. 대시보드·`/trends`·`/learn` 에 운영자의 Claude 정보와 서버 PC 폴더가 비밀번호 없이 보인다는 것을 알고 골랐다. 그 전에는 `127.0.0.1:3300`).
+  `screen` 세션 `MyClaudeInspector` 안에서 `next start` (출시 빌드). Bun 1.3.6 은 `~/.local/bin/bun`
+  - 바깥에서 닿으려면 방화벽 `sudo ufw allow 3300/tcp` 와 공유기(iptime) 포트포워딩 TCP 3300 → `192.168.0.206:3300` 이 있어야 한다 (2026-11-28 사용자가 둘 다 열었고, 공인 주소로 `/` 200 · `/ranking` 200 을 확인했다)
+  - **로그인한 사람만 대시보드·랭킹** (2026-11-28 사용자 요청, 앱 코드 `lib/supabase/proxy.ts`): 로그인하지 않으면 위쪽 메뉴에 다운로드만 보이고, 첫 화면(`/`)은 `/download` 로, 랭킹·트렌드·자세히 보기·설정은 로그인 화면으로 보낸다. 순위 API(`leaderboard`·`compare`)는 401.
+    회원 가입은 열려 있어서 누구나 가입하면 대시보드(운영자의 Claude 정보)를 볼 수 있다. 이 변경은 M8 의 로컬 빌드에만 들어 있다 (커밋·푸시 전이라 Vercel 에는 없다)
+  - 다시 숨기려면 아래 '다시 띄우기'의 `--hostname 0.0.0.0` 을 `127.0.0.1` 로 바꿔 띄우고 `sudo ufw delete allow 3300/tcp`
+- (아래 nginx 방식은 랭킹·다운로드만 거른 공개다. 2026-11-28 부터는 쓰지 않고 위처럼 포트로 바로 연다) **거른 공개는 랭킹·다운로드만.** 대시보드(`/`)·`/trends`·`/learn/…` 은 주소에 적힌 서버 PC 의 폴더를 읽어서, 열면 운영자의 Claude 정보가 보인다.
   nginx 템플릿 `deploy/nginx/myclaudeinspector.conf` 가 `/ranking`·`/download`·`/auth/login`·`/auth/sign-up`·`/settings`·`/api/ranking/`·빌드 파일만 넘기고 나머지는 404 (첫 화면은 `/ranking` 으로)
 
 다시 띄우기 (코드를 받은 뒤, 또는 M8 을 다시 켠 뒤):
@@ -311,7 +532,7 @@ git pull --ff-only
 ELECTRON_SKIP_BINARY_DOWNLOAD=1 bun install --frozen-lockfile
 NEXT_TELEMETRY_DISABLED=1 bun run build
 screen -S MyClaudeInspector -X quit 2>/dev/null
-screen -dmS MyClaudeInspector bash -c 'cd ~/workspace/myclaudeinspector && NEXT_TELEMETRY_DISABLED=1 exec ./node_modules/.bin/next start --hostname 127.0.0.1 --port 3300'
+screen -dmS MyClaudeInspector bash -c 'cd ~/workspace/myclaudeinspector && NEXT_TELEMETRY_DISABLED=1 export PATH="$HOME/.local/bin:$PATH"; exec ./node_modules/.bin/next start --hostname 0.0.0.0 --port 3300'
 curl -s http://127.0.0.1:3300/api/ranking/metrics | head -c 80
 ```
 

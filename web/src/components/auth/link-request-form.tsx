@@ -16,7 +16,7 @@ type Purpose = "signup" | "reset";
 const COPY: Record<Purpose, { button: string; note: string; back: string; backLink: string }> = {
   signup: {
     button: "인증 메일 받기",
-    note: "메일의 링크를 열어 주소를 확인한 뒤 비밀번호를 정하면 가입이 끝납니다. 받는 정보는 이메일 주소와 비밀번호뿐이고, 비밀번호는 되돌릴 수 없게 변환해서 저장합니다.",
+    note: "메일의 링크를 열어 주소를 확인한 뒤 표시 이름과 비밀번호를 정하면 가입이 끝납니다. 받는 정보는 이메일 주소, 표시 이름(실명이 아니어도 됩니다), 비밀번호뿐이고, 비밀번호는 되돌릴 수 없게 변환해서 저장합니다.",
     back: "이미 계정이 있나요?",
     backLink: "로그인",
   },
@@ -51,10 +51,10 @@ export function LinkRequestForm({ purpose }: { purpose: Purpose }) {
         <p className="font-semibold text-fg">이미 로그인되어 있습니다</p>
         <p className="mt-2 text-sm text-fg-muted">
           {session.user.email}
-          {purpose === "reset" && " · 비밀번호는 계정 화면에서 바꿀 수 있습니다."}
+          {purpose === "reset" && " · 비밀번호는 설정 화면의 '계정 설정'에서 바꿀 수 있습니다."}
         </p>
-        <ButtonLink href="/account/" variant="secondary" className="mt-6">
-          계정 보기
+        <ButtonLink href={purpose === "reset" ? "/settings/#account" : "/account/"} variant="secondary" className="mt-6">
+          {purpose === "reset" ? "계정 설정 열기" : "계정 보기"}
         </ButtonLink>
       </div>
     );

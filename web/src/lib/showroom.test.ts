@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { looksLikeServiceUrl, serviceHref, showroomEntries } from "./showroom";
+import { isPlainHttp, looksLikeServiceUrl, serviceHref, showroomEntries } from "./showroom";
 
 describe("Showroom", () => {
   const categories = { ai: "AI", productivity: "생산성", other: "기타" };
@@ -20,8 +20,10 @@ describe("Showroom", () => {
   });
 
   it("주소 앞부분 확인과 링크", () => {
-    expect(looksLikeServiceUrl("https://notes.example.com")).toBe(true);
-    for (const bad of ["http://notes.example.com", "https://localhost", "https://u:p@a.example.com", "notes.example.com"]) expect(looksLikeServiceUrl(bad)).toBe(false);
+    for (const ok of ["https://notes.example.com", "http://notes.example.com", "http://124.62.127.119:3300"]) expect(looksLikeServiceUrl(ok)).toBe(true);
+    for (const bad of ["https://localhost", "http://192.168.0.206:3000", "https://u:p@a.example.com", "notes.example.com"]) expect(looksLikeServiceUrl(bad)).toBe(false);
+    expect(isPlainHttp("http://notes.example.com")).toBe(true);
+    expect(isPlainHttp("https://notes.example.com")).toBe(false);
     expect(serviceHref("AveRZ5ed")).toBe("/showroom/service/?id=AveRZ5ed");
   });
 });
