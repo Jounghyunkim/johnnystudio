@@ -172,6 +172,9 @@ function AnalysisPanel({ a }: { a: Analysis }) {
   );
 }
 
+/** 버전 칸 아래 안내: 올린 파일에서 읽은 버전이 칸에 들어 있다는 것을 알린다 (읽지 못했으면 직접 적는다) */
+const versionHint = (a: Analysis) => (a.suggested.version ? `올린 파일에서 읽은 버전: ${a.suggested.version}` : "파일에서 버전을 읽지 못했습니다. 직접 적어 주세요 (예: 1.2.0)");
+
 /**
  * 새 앱: 분석 결과 → AI 키트(프롬프트 복사·소개 자료 불러오기) → 소개 자료 편집 → 버전 → 검토 요청 (ADR-0013).
  * 앱을 만든 뒤 아이콘·그림·소개 자료를 이어서 올린다. 그림 하나가 실패해도 앱은 접수된다.
@@ -241,7 +244,8 @@ function NewAppForm({
         categories={meta.categories}
         msCategories={msCategories}
         onImport={async (imp) => {
-          const r = await importListing(draft, imp, meta.categories, msCategories);
+          // 버전은 올린 파일에서 읽은 값이 먼저다: 소개 자료의 version 이 덮어쓰지 않는다
+          const r = await importListing(draft, imp, meta.categories, msCategories, a.suggested.version);
           setDraft(r.draft);
           return r.notes;
         }}
@@ -253,7 +257,7 @@ function NewAppForm({
           버전
         </p>
         <div className="grid gap-5 sm:grid-cols-2">
-          <Field id={ids.version} label="버전" hint="예: 1.2.0">
+          <Field id={ids.version} label="버전" hint={versionHint(a)}>
             <input id={ids.version} required maxLength={40} value={draft.version} onChange={(e) => setDraft({ ...draft, version: e.target.value })} className={cx(inputClass, "h-12 font-mono")} />
           </Field>
           <Field id={ids.arch} label="아키텍처" hint={ARCH_HINTS[platform]}>
@@ -405,7 +409,7 @@ function Uploader({ me, meta, target, platform, onPlatform }: { me: StoreMe; met
 
         <div className={cx(panelClass, "space-y-5")}>
           <div className="grid gap-5 sm:grid-cols-2">
-            <Field id={ids.version} label="버전" hint="예: 1.2.0">
+            <Field id={ids.version} label="버전" hint={versionHint(a)}>
               <input id={ids.version} name="version" required maxLength={40} defaultValue={a.suggested.version} className={cx(inputClass, "h-12 font-mono")} />
             </Field>
             <Field id={ids.arch} label="아키텍처" hint={ARCH_HINTS[platform]}>

@@ -64,14 +64,15 @@ export async function withPreviews(draft: ListingDraft): Promise<{ draft: Listin
   return { draft: { ...draft, gallery, icon, features: draft.features.map((f) => (f.image && !keys.has(f.image) ? { ...f, image: null } : f)) }, broken };
 }
 
-/** 불러온 소개 자료를 양식에 넣고 미리보기를 만든다. 알릴 것을 돌려준다 */
+/** 불러온 소개 자료를 양식에 넣고 미리보기를 만든다. 알릴 것을 돌려준다. fileVersion: 올린 설치 파일에서 읽은 버전 (있으면 버전 칸을 바꾸지 않는다) */
 export async function importListing(
   draft: ListingDraft,
   imp: ImportedListing,
   categories: Record<string, string>,
   msCategories: Record<string, string>,
+  fileVersion = "",
 ): Promise<{ draft: ListingDraft; notes: string[] }> {
-  const filled = applyImport(draft, imp, categories, msCategories);
+  const filled = applyImport(draft, imp, categories, msCategories, fileVersion);
   const done = await withPreviews(filled.draft);
   return { draft: done.draft, notes: [...filled.notes, ...done.broken.map((n) => `${n}: 그림 파일로 읽히지 않아서 뺐습니다`)] };
 }

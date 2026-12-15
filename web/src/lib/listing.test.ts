@@ -247,6 +247,36 @@ describe("소개 자료 불러오기", () => {
 });
 
 describe("편집 상태", () => {
+  it("버전: 올린 파일에서 읽은 값이 있으면 소개 자료의 version 이 덮어쓰지 않는다", async () => {
+    const md = (version: string) => `---\nformat: johnnystudio-listing/1\nkind: store\nname: 메모 노트\nversion: ${version}\n---\n`;
+    const read = (version: string) => readListingFile(new File([md(version)], "listing.md"));
+    const base = () => newDraft({ category: "other", version: "1.0.5" });
+
+    // 파일에서 읽은 버전(1.0.5)이 있다: 소개 자료의 1.0.0 을 쓰지 않고 알린다
+    const kept = applyImport(base(), await read("1.0.0"), categories, null, "1.0.5");
+    expect(kept.draft.version).toBe("1.0.5");
+    expect(kept.draft.name).toBe("메모 노트"); // 다른 칸은 전처럼 채운다
+    expect(kept.notes).toHaveLength(1);
+    expect(kept.notes[0]).toContain("1.0.5");
+    expect(kept.notes[0]).toContain("1.0.0");
+
+    // 같은 버전이면 알릴 것이 없다 (v 를 붙여 적어도 같다)
+    for (const same of ["1.0.5", "v1.0.5"]) {
+      const r = applyImport(base(), await read(same), categories, null, "1.0.5");
+      expect(r.draft.version).toBe("1.0.5");
+      expect(r.notes).toEqual([]);
+    }
+
+    // 올린 뒤에 손으로 고친 버전도 그대로 둔다
+    const edited = applyImport(newDraft({ category: "other", version: "1.0.6" }), await read("1.0.0"), categories, null, "1.0.5");
+    expect(edited.draft.version).toBe("1.0.6");
+
+    // 파일에서 버전을 읽지 못했으면 소개 자료의 값을 쓴다 (전과 같다)
+    const filled = applyImport(newDraft({ category: "other" }), await read("2.3.0"), categories);
+    expect(filled.draft.version).toBe("2.3.0");
+    expect(filled.notes).toEqual([]);
+  });
+
   it("불러온 값으로 채우고, 이름이 같은 그림 파일을 제자리에 넣는다", async () => {
     const imp = await readListingFile(new File([SAMPLE], "listing.md"));
     const { draft, notes } = applyImport(newDraft({ category: "other" }), imp, categories);

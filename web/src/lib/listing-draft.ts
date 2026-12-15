@@ -111,15 +111,22 @@ export function newDraft(base: DraftBase = {}, page: ListingPage = emptyPage(), 
 
 const baseName = (path: string) => (path.split("/").pop() ?? path).toLowerCase();
 
+/** `v1.2.0` 과 `1.2.0` 은 같은 버전이다 */
+const sameVersion = (a: string, b: string) => a.trim().replace(/^v/i, "") === b.trim().replace(/^v/i, "");
+
 /**
  * 불러온 소개 자료로 양식을 채운다. 파일에 있는 칸만 덮어쓴다.
  * 파일에 그림이 있으면 그림 모음을 그 그림으로 바꾼다 (저장하기 전까지 서버의 그림은 그대로다).
+ *
+ * fileVersion: 올린 설치 파일에서 읽은 버전 (Store 앱 올리기). 있으면 버전 칸을 바꾸지 않는다:
+ * 소개 자료의 version 은 사람·AI 가 적은 값이라 실제 파일과 다를 수 있다. 파일에서 읽지 못했을 때만 소개 자료의 값을 쓴다.
  */
 export function applyImport(
   draft: ListingDraft,
   imp: ImportedListing,
   categories: Record<string, string> | null,
   msCategories: Record<string, string> | null = null,
+  fileVersion = "",
 ): { draft: ListingDraft; notes: string[] } {
   const notes: string[] = [];
   const d: ListingDraft = { ...draft };
@@ -128,7 +135,11 @@ export function applyImport(
   if (f.summary) d.summary = f.summary;
   if (f.description) d.description = f.description;
   if (f.url) d.url = f.url;
-  if (f.version) d.version = f.version;
+  if (!fileVersion) {
+    if (f.version) d.version = f.version;
+  } else if (f.version && !sameVersion(f.version, fileVersion)) {
+    notes.push(`버전 칸은 바꾸지 않았습니다. 올린 파일에서 읽은 버전은 ${fileVersion} 입니다 (소개 자료의 ${f.version.slice(0, 40)} 은 쓰지 않습니다).`);
+  }
   if (f.notes) d.notes = f.notes;
   if (f.category) {
     if (!categories || f.category in categories) d.category = f.category;

@@ -41,7 +41,7 @@ export function listingTemplate(
   const head =
     kind === "showroom"
       ? `url: https://example.com/          # 서비스 주소 (http·https 의 도메인 또는 공인 IP. localhost·집 안·사내 주소는 안 된다)`
-      : `version: 1.0.0                     # 설치 파일의 버전 (선택: 설치 파일에서 읽은 값이 먼저 채워진다)`;
+      : `version: 1.0.0                     # 설치 파일의 버전 (선택: 올린 설치 파일에서 버전을 읽으면 그 값을 쓰고 이 값은 쓰지 않는다)`;
   return `---
 format: ${LISTING_FORMAT}
 kind: ${kind}
