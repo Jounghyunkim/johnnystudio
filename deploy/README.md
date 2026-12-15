@@ -1,6 +1,6 @@
 # 배포 가이드: 홈 서버 M8 (nginx, 직접 공개)
 
-> **Last Updated**: 2026-12-09
+> **Last Updated**: 2026-12-15
 > **상태**: 출시 빌드 설치됨 (2026-12-05 사용자가 §0 을 실행. 같은 날 확인: 443 → 8081, 릴리스 `20261205-164743`, `johnnystudio-api`·`clamav-freshclam`·`johnnystudio-backup.timer` 동작, 바깥에서 `/admin/`·`/api/docs` 404, CSP·HSTS 헤더).
 > 그 전에는 nginx(443)가 개발 서버(`127.0.0.1:4000`)로 넘겼다. 그때 옮긴 순서가 **§0** 이다. §2~§4 는 그 순서가 가리키는 자세한 절이다.
 > Store(회원 앱, [ADR-0012](../docs/04_architecture/adr/0012-member-store.md))는 §3 다음에 §3-7 을 한다.
@@ -413,6 +413,20 @@ for p in /admin/ /api/docs /api/openapi.json; do curl -s -o /dev/null -w "%{http
 - 인증서 갱신은 certbot 타이머가 한다 (`systemctl list-timers | grep certbot`). 이 파일을 다시 쓰지 않는다
 - 방문자 IP: 443 블록이 `CF-Connecting-IP` 헤더에 방문자 IP 를 넣어 넘기고, 8081 블록이 그 값을 읽는다 (요청 제한·로그). 이름은 Tunnel 과 같은 설정을 쓰려고 그대로 뒀다
 
+### 4-A. 집 공인 IP 가 바뀌면
+
+2026-12-15 에 집 공인 IP 가 `124.62.127.119` → `39.122.183.164` 로 바뀌었다. 그때 확인한 것과 고친 것이다. 다음에도 같은 순서로 본다.
+
+1. **DNS**: `johnnystudio.net`·`www` 는 집 공인 IP 를 직접 가리키므로 A 레코드를 새 IP 로 고쳐야 사이트가 열린다 `[확인 필요: DNS 관리 업체 화면]`.
+   `johnnyhouse.iptime.org` 는 공유기의 iptime DDNS 가 알아서 따라간다. 확인: `getent ahostsv4 johnnystudio.net www.johnnystudio.net johnnyhouse.iptime.org` 의 주소가 모두 같아야 한다
+2. **이 서버의 설정은 고칠 것이 없다**: nginx(`/etc/nginx`)·`api.env`·인증서 갱신 설정에는 공인 IP 가 적혀 있지 않다 (2026-12-15 확인). 공유기 포트포워딩은 안쪽 주소(`192.168.0.206`)로 넘기므로 그대로다
+3. **Showroom·Store 에 IP 로 적어 둔 주소**: 운영 DB 에 있고 저절로 바뀌지 않는다. 2026-12-15 에 Showroom 2건(My Claude Inspector `:3300`, Pingpong League `:5000`)과 Store 의 Pingpong League 소개 자료 링크(웹사이트·'웹 버전 바로가기')를
+   `http://johnnyhouse.iptime.org:<포트>/` 로 바꿨다. **이 서버에서 띄운 서비스는 IP 대신 이 이름으로 등록한다** (IP 가 바뀌어도 따라간다).
+   남은 것이 있는지는 공개 목록에서 본다: `curl -s https://johnnystudio.net/api/showroom/services | grep -o 'http://[0-9.]*:[0-9]*/'`
+4. **빌드된 HTML**: 홈·Library·myStory 의 HTML 에는 빌드할 때의 공개 목록이 들어 있다 (ADR-0031). 3번을 고친 뒤 `./deploy/deploy.sh frontend` 를 돌려야 HTML 에도 새 주소가 들어간다 (그 전에도 화면은 API 응답을 받아 새 주소로 바뀐다)
+5. **주소를 넣어 빌드한 앱**: Pingpong League 의 Android 앱(`~/workspace/pingpong-league`)은 서버 주소를 빌드할 때 넣는다 (`.env.production.local` 의 `VITE_API_BASE_URL`). IP 를 넣어 빌드한 버전은 IP 가 바뀌면 서버에 닿지 못한다:
+   주소를 고쳐 새 버전을 빌드하고 Store 에 올린다
+
 ### 4-B. (나중에, 선택) Cloudflare Tunnel 로 바꾸기
 
 집 공인 IP 를 숨기고 싶어지면 쓴다 ([ADR-0006](../docs/04_architecture/adr/0006-cloudflare-tunnel.md), ADR-0029 의 재검토 조건). 바꾸면 개인정보처리방침 §3 의 '네트워크' 줄도 고친다.
@@ -530,7 +544,7 @@ install -D -m 644 ~/build/hw-monitor-1.2.0-setup.exe /opt/johnnystudio/files/har
 
 `~/workspace/myclaudeinspector` (GitHub `Jounghyunkim/myclaudeinspector`). Library 작품 `my-claude-inspector`. 웹은 Vercel(`myclaudeinspector.vercel.app`)에도 있고, M8 에서 같은 Supabase 로 하나 더 띄운다 (2026-11-24).
 
-- **앱은 `0.0.0.0:3300` 에서 듣는다** (2026-11-28 사용자 결정: `http://124.62.127.119:3300/` 로 바로 열고 **모든 화면을 공개**한다. 대시보드·`/trends`·`/learn` 에 운영자의 Claude 정보와 서버 PC 폴더가 비밀번호 없이 보인다는 것을 알고 골랐다. 그 전에는 `127.0.0.1:3300`).
+- **앱은 `0.0.0.0:3300` 에서 듣는다** (2026-11-28 사용자 결정: 공인 주소의 3300 포트로 바로 열고 **모든 화면을 공개**한다. 주소는 `http://johnnyhouse.iptime.org:3300/` 다: 2026-12-15 에 집 공인 IP 가 바뀌어 IP(`124.62.127.119`) 대신 DDNS 이름으로 적는다, §4-A. 대시보드·`/trends`·`/learn` 에 운영자의 Claude 정보와 서버 PC 폴더가 비밀번호 없이 보인다는 것을 알고 골랐다. 그 전에는 `127.0.0.1:3300`).
   `screen` 세션 `MyClaudeInspector` 안에서 `next start` (출시 빌드). Bun 1.3.6 은 `~/.local/bin/bun`
   - 바깥에서 닿으려면 방화벽 `sudo ufw allow 3300/tcp` 와 공유기(iptime) 포트포워딩 TCP 3300 → `192.168.0.206:3300` 이 있어야 한다 (2026-11-28 사용자가 둘 다 열었고, 공인 주소로 `/` 200 · `/ranking` 200 을 확인했다)
   - **로그인한 사람만 대시보드·랭킹** (2026-11-28 사용자 요청, 앱 코드 `lib/supabase/proxy.ts`): 로그인하지 않으면 위쪽 메뉴에 다운로드만 보이고, 첫 화면(`/`)은 `/download` 로, 랭킹·트렌드·자세히 보기·설정은 로그인 화면으로 보낸다. 순위 API(`leaderboard`·`compare`)는 401.

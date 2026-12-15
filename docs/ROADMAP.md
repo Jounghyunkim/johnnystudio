@@ -1,6 +1,6 @@
 # JohnnyStudio 포털 로드맵
 
-> **Last Updated**: 2026-12-09
+> **Last Updated**: 2026-12-15
 > 제품 단계(Phase 1~4)는 [ideation.md](ideation.md) §6 을 따른다.
 
 ## 현재 위치
@@ -29,9 +29,10 @@
 **가입할 때 표시 이름을 받는다** (2026-12-05, [ADR-0033](04_architecture/adr/0033-display-name-at-signup.md) 제안됨): 인증 뒤 화면에서 표시 이름과 비밀번호를 함께 정한다. 표시 이름은 Store 이용약관 동의와 따로다 (스키마는 그대로). 배포하고 API 를 다시 시작해야 보인다.
 **Store 앱·Showroom 서비스에도 날짜를 받는다** (2026-12-07, [ADR-0034](04_architecture/adr/0034-post-dates.md) 제안됨): 올리는 양식의 날짜 칸은 그날로 채워져 있고 나중에 고칠 수 있다. myStory 가 그 날짜에 놓는다 (작품 파일과 이어진 앱·서비스는 화면에서 날짜를 정했을 때). 영상·글은 전부터 날짜를 받았다. 앱 올리기 화면은 파일을 올리기 전에도 'AI로 소개 자료 만들기' 안내와 버튼을 보인다. API 를 다시 시작하고 배포해야 보인다.
 **Store 앱마다 설치 방식을 고른다** (2026-12-07, [ADR-0035](04_architecture/adr/0035-app-install-method.md) 채택됨): Android 앱은 '휴대폰에서 바로 설치'(기본)와 'PC에서 adb로 설치' 중에서 고르고, adb 면 앱 화면의 버전 칸이 adb 설치 순서와 명령을 보인다. YouSkiper 에 쓰려고 만들었다. API 를 다시 시작하고 배포한 뒤 **YouSkiper 의 편집 화면에서 설치 방식을 'PC에서 adb로 설치'로 바꿔야** 보인다 (운영 DB 의 값이다).
+**집 공인 IP 가 바뀌었다** (2026-12-15, `124.62.127.119` → `39.122.183.164`, [작업 로그](../dev_history/2026-12-15_public-ip-change-showroom-urls.md)): Showroom 2건(My Claude Inspector·Pingpong League)과 Store 의 Pingpong League 소개 자료 링크를 `http://johnnyhouse.iptime.org:<포트>/` 로 바꾸고(운영 DB) 웹을 배포했다. 이 서버에서 띄운 서비스는 IP 대신 이 이름으로 등록한다. 다음에 바뀔 때 볼 순서는 [deploy/README.md](../deploy/README.md) §4-A.
 2026-12-05 에는 운영자 소개(About), 개인정보처리방침의 운영자 이름·메일 발송(Gmail)·백업 보관 14일, Store 의 'TakeScreenShot' 이름(운영 DB), 검토 화면의 '공개한 버전 다시 검사' 버튼을 넣었다. 남은 일은 다음과 같다.
 
-1. **배포**: `./deploy/deploy.sh` 하나로 회원 API 다시 시작과 웹 배포를 함께 한다 (2026-12-09, [ADR-0036](04_architecture/adr/0036-deploy-backend-frontend.md). `backend`·`frontend` 로 따로도 한다. sudo 비밀번호는 스크립트가 터미널에서 받는다). 2026-12-09 11:21 에 사용자가 API 를 다시 시작하고 main `6e6dc81` 을 배포했다 (릴리스 `20261209-112122`: 12-07 까지 고친 것과 검색 공개가 운영에 있다). 남은 것: `/store/manage/` 에서 공개한 버전 다시 검사, YouSkiper 의 설치 방식을 'PC에서 adb로 설치'로, 새 `deploy.sh` 를 터미널에서 한 번 돌려 sudo 입력까지 확인 `[확인 필요]`
+1. **배포**: `./deploy/deploy.sh` 하나로 회원 API 다시 시작과 웹 배포를 함께 한다 (2026-12-09, [ADR-0036](04_architecture/adr/0036-deploy-backend-frontend.md). `backend`·`frontend` 로 따로도 한다. sudo 비밀번호는 스크립트가 터미널에서 받는다). 2026-12-09 11:21 에 사용자가 API 를 다시 시작하고 main `6e6dc81` 을 배포했다 (릴리스 `20261209-112122`: 12-07 까지 고친 것과 검색 공개가 운영에 있다). 남은 것: `/store/manage/` 에서 공개한 버전 다시 검사, YouSkiper 의 설치 방식을 'PC에서 adb로 설치'로, 새 `deploy.sh` 를 터미널에서 한 번 돌려 sudo 입력까지 확인 `[확인 필요]`. 2026-12-15 18:03 에 `deploy.sh frontend` 로 웹만 배포했다 (릴리스 `20261215-180338`, commit `dbed620`: Showroom 주소를 바꾼 뒤의 공개 목록이 HTML 에 들어갔다)
 2. **실제 콘텐츠**: Work with me 의 서비스 목록(지금은 추정한 초안), myStory 의 실제 날짜·만든 이유 (2026-12-07 부터 앱·서비스의 날짜는 Store·Showroom 화면의 날짜 칸에서 넣는다: 소개 꾸미기나 '정보 고치기'. 2026-11-16 에 몰려 있던 앱 9개의 날짜는 사용자 요청으로 2026-09-29 ~ 11-13 에 임의로 퍼뜨렸다. 기록에 근거한 날짜가 아니다)
 3. **메일**: Gmail 로 보내기로 했다 (`api.env`). 운영 주소에서 가입·재설정 메일이 실제로 오는지 확인 (deploy/README §3-6)
 4. 출시 체크리스트(deploy/README §7)의 나머지. **검색 차단은 풀었다** (`lib/site-url.ts` 의 `SITE_INDEXABLE = true`, 2026-12-08 의 결정을 2026-12-09 에 main 으로 합치며 반영). 배포한 뒤 Search Console 확인·사이트맵 제출
@@ -233,6 +234,9 @@
 - [x] My Claude Inspector: 최신 코드(`c6acf01`)를 M8 `127.0.0.1:3300` 에서 실행, Library 작품 `my-claude-inspector` (설치 파일 v0.1.2) (2026-11-24, deploy/README §9)
 - [ ] 사용자: 공개 주소 DNS(예: `inspector.johnnystudio.net`) → nginx 사이트·certbot (deploy/README §9). 공개되면 작품 링크 '사용량 랭킹'을 M8 주소로 바꿀지 정한다
 - [ ] M8 을 다시 켜면 `screen` 세션이 사라진다. 오래 둘 거면 systemd 서비스로 (sudo)
+- [x] 집 공인 IP 변경(`124.62.127.119` → `39.122.183.164`)에 맞춰 Showroom 의 My Claude Inspector(`:3300`)·Pingpong League(`:5000`) 주소와 Store 의 Pingpong League 소개 자료 링크를 `johnnyhouse.iptime.org` 로, 웹 배포, deploy/README §4-A '집 공인 IP 가 바뀌면' (2026-12-15)
+- [ ] 사용자: Pingpong League Android 앱은 서버 주소(옛 IP)를 넣어 빌드되어 있다 (`~/workspace/pingpong-league` 의 `VITE_API_BASE_URL`). `http://johnnyhouse.iptime.org:5000` 으로 바꿔 새 버전을 빌드해 Store 에 올린다
+- [ ] 바깥 회선에서 `http://johnnyhouse.iptime.org:3300/`·`:5000/` 이 열리는지 확인 (2026-12-15 에는 서버 안에서만 봤다)
 
 ## Showroom (회원 웹 서비스) ⏳ (구현 완료, 운영 설정 전)
 
