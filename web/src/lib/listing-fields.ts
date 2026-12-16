@@ -27,6 +27,7 @@ export const LISTING_FIELDS: ListingField[] = [
   { label: "아이콘", md: "icon: images/icon.png", limit: "정사각 PNG 1080×1080 권장, 1MB → 256px", ms: "1:1 상자 그림 1080×1080 · 앱 타일 300×300 (ms/)" },
   { label: "대표 그림", md: "cover: images/cover.png", limit: "1920×1080, 그림 모음의 첫 장" },
   { label: "화면 그림", md: "## 화면  ![설명](images/…)", limit: `그림 모두 ${L.gallery}장, 5MB, 설명 ${L.caption}자`, ms: "스크린샷 (10장, 1366×768 이상 PNG, 설명 200자)" },
+  { label: "Shorts 영상", md: "shorts_url", limit: "YouTube Shorts 주소 1개 (상세 화면 옆 칸에서 바로 재생)" },
   { label: "이런 분께 추천해요", md: "## 이런 분께 추천해요", limit: `${L.audience}개 × ${L.audienceItem}자` },
   { label: "주요 기능", md: "## 주요 기능  ### 이름", limit: `${L.features}개, 이름 ${L.featureTitle}자 · 설명 ${L.featureText}자, 그림 1장`, ms: "제품 기능 (20개 × 200자, '이름 — 설명')" },
   { label: "사용 방법", md: "## 사용 방법", limit: `${L.steps}단계 × ${L.step}자` },

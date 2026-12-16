@@ -2,12 +2,13 @@ import { deflateRawSync } from "node:zlib";
 
 import { describe, expect, it } from "vitest";
 
-import { emptyPage, publicWebHost, splitLines } from "./listing";
+import { emptyPage, hasListing, pageOf, publicWebHost, shortsIdOf, splitLines } from "./listing";
 import { BundleError, readListingFile } from "./listing-bundle";
 import { addImages, applyImport, newDraft, pageInput, removeImage, saveListing } from "./listing-draft";
 import { cleanImagePath, parseListingMarkdown } from "./listing-format";
 import { featureLine, markdownToPlain, msStoreFields, msStoreText } from "./listing-msstore";
 import { listingPrompt, listingTemplate } from "./listing-prompt";
+import { shortsUrl } from "./youtube-id";
 import { ZipError, listZip } from "./zip";
 
 const categories = { productivity: "생산성", developer: "개발 도구", other: "기타" };
@@ -180,7 +181,7 @@ describe("listing.md 읽기", () => {
   it("견본을 읽으면 같은 칸이 나온다", () => {
     for (const kind of ["store", "showroom"] as const) {
       const p = parseListingMarkdown(listingTemplate(kind, categories, msCategories));
-      expect(p.meta).toMatchObject({ developer: "만든 사람 또는 회사 이름", license: "MIT", support: "support@example.com", ms_store_url: "", ms_category: "productivity" });
+      expect(p.meta).toMatchObject({ developer: "만든 사람 또는 회사 이름", license: "MIT", support: "support@example.com", ms_store_url: "", ms_category: "productivity", shorts_url: "" });
       expect(p.recommended).toHaveLength(1);
       expect(p.kind).toBe(kind);
       expect(p.fields.category).toBe("productivity");
@@ -355,6 +356,31 @@ describe("도우미", () => {
       "http://[fe80::1]/",
     ])
       expect(publicWebHost(bad), bad).toBeNull();
+  });
+
+  it("Shorts 영상: YouTube 주소에서 영상 ID 를 읽을 수 있을 때만 카드가 있다", () => {
+    const id = "aBcD_123-xY";
+    // 저장된 모양 (API 가 영상 ID 로 다시 만든 주소)과, 편집 화면에 붙여 넣는 여러 모양
+    expect(shortsUrl(id)).toBe("https://www.youtube.com/shorts/aBcD_123-xY");
+    for (const ok of [shortsUrl(id), "https://youtube.com/shorts/aBcD_123-xY?si=abc&feature=share", " https://youtu.be/aBcD_123-xY ", "https://m.youtube.com/watch?v=aBcD_123-xY"])
+      expect(shortsIdOf(ok), ok).toBe(id);
+    // 없으면 표시하지 않는다: 빈 값·예전 응답(칸이 없다)·YouTube 가 아닌 주소
+    for (const none of ["", "   ", null, undefined, "https://example.com/shorts/aBcD_123-xY", "https://www.youtube.com/@channel", "javascript:alert(1)"])
+      expect(shortsIdOf(none), String(none)).toBeNull();
+    expect(pageOf({ pricing: "무료" }).shorts_url).toBe("");
+    expect(hasListing({ ...emptyPage(), shorts_url: shortsUrl(id) })).toBe(true);
+
+    // md 의 shorts_url (또는 shorts) → 편집 상태 → 서버로 보낼 값
+    const parsed = parseListingMarkdown(`---\nname: 메모\nshorts: https://youtube.com/shorts/${id}?si=abc\n---\n`);
+    expect(parsed.meta.shorts_url).toBe(`https://youtube.com/shorts/${id}?si=abc`);
+    expect(parsed.warnings).toEqual([]);
+    const { draft } = applyImport(newDraft(), { ...parsed, sourceName: "listing.md", files: new Map(), missing: [] }, categories);
+    expect(pageInput(draft, new Map()).shorts_url).toBe(`https://youtube.com/shorts/${id}?si=abc`);
+    expect(newDraft({}, { ...emptyPage(), shorts_url: shortsUrl(id) }).shortsUrl).toBe(shortsUrl(id));
+    // YouTube 주소가 아니면 넣지 않고 알린다
+    const bad = parseListingMarkdown("---\nname: 메모\nshorts_url: https://example.com/video\n---\n");
+    expect(bad.meta.shorts_url).toBe("");
+    expect(bad.warnings.join(" ")).toContain("Shorts");
   });
 
   it("프롬프트에 양식·분류·규칙이 들어 있다", () => {

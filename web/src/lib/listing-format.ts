@@ -6,6 +6,7 @@
  *   kind: store | showroom
  *   name / summary / category / url(showroom) / version(store) / pricing / keywords / icon / cover / cover_caption
  *   developer / copyright / license / website / support / privacy_url / ms_store_url / ms_category   (Microsoft Store 와 함께 쓰는 칸)
+ *   shorts_url   (YouTube Shorts 주소. 상세 화면 옆 칸의 재생 카드)
  *   ---
  *   (첫 ## 앞의 글은 상세 설명 앞부분)
  *   ## 이런 분께 추천해요 · ## 주요 기능(### 기능 이름) · ## 사용 방법 · ## 상세 설명 · ## 필요한 환경 · ## 권장 환경
@@ -16,7 +17,7 @@
  */
 import { parse as parseYaml } from "yaml";
 
-import { type ListingKind, LISTING_LIMITS, splitLines } from "./listing";
+import { type ListingKind, LISTING_LIMITS, shortsIdOf, splitLines } from "./listing";
 
 export const LISTING_FORMAT = "johnnystudio-listing/1";
 
@@ -42,8 +43,8 @@ export type ParsedListing = {
   recommended: string[];
   faq: { q: string; a: string }[];
   links: { label: string; url: string }[];
-  /** 만든 이·지원 정보 (Microsoft Store 등록 항목과 같은 칸) */
-  meta: { developer: string; copyright: string; license: string; website: string; support: string; privacy_url: string; ms_store_url: string; ms_category: string };
+  /** 만든 이·지원 정보 (Microsoft Store 등록 항목과 같은 칸)와 Shorts 영상 주소 */
+  meta: { developer: string; copyright: string; license: string; website: string; support: string; privacy_url: string; ms_store_url: string; ms_category: string; shorts_url: string };
   icon: string | null;
   /** 대표 그림이 있으면 맨 앞. 기능 그림은 따로 (features[].image) */
   gallery: ImageRef[];
@@ -153,7 +154,7 @@ export function parseListingMarkdown(text: string): ParsedListing {
     recommended: [],
     faq: [],
     links: [],
-    meta: { developer: "", copyright: "", license: "", website: "", support: "", privacy_url: "", ms_store_url: "", ms_category: "" },
+    meta: { developer: "", copyright: "", license: "", website: "", support: "", privacy_url: "", ms_store_url: "", ms_category: "", shorts_url: "" },
     icon: null,
     gallery: [],
     warnings,
@@ -177,6 +178,11 @@ export function parseListingMarkdown(text: string): ParsedListing {
     result.meta[key] = str(head[key]) ?? str(head[camel]) ?? "";
   }
   if (!result.meta.privacy_url) result.meta.privacy_url = str(head.privacy) ?? "";
+  if (!result.meta.shorts_url) result.meta.shorts_url = str(head.shorts) ?? "";
+  if (result.meta.shorts_url && !shortsIdOf(result.meta.shorts_url)) {
+    warnings.push(`Shorts 영상 주소를 읽지 못해서 넣지 않았습니다: ${result.meta.shorts_url.slice(0, 80)} (https://www.youtube.com/shorts/<영상 ID> 모양)`);
+    result.meta.shorts_url = "";
+  }
   result.keywords = strList(head.keywords ?? head.tags);
   const icon = str(head.icon);
   if (icon) {

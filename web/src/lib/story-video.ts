@@ -100,36 +100,8 @@ export function youtubeThumbnail(youtubeId: string): string {
 
 // ── 글자 읽기 ──
 
-const YOUTUBE_ID = /^[A-Za-z0-9_-]{11}$/;
-const YOUTUBE_HOSTS = new Set(["youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtube-nocookie.com", "www.youtube-nocookie.com"]);
-const YOUTUBE_PATHS = ["/shorts/", "/embed/", "/live/", "/v/"];
-
-/** YouTube 주소(watch?v=·youtu.be·shorts·embed·live) 또는 영상 ID 에서 ID 를 꺼낸다. API 의 story.service.youtube_id 와 같은 규칙 */
-export function parseYoutubeId(raw: string): string | null {
-  let text = raw.trim();
-  if (YOUTUBE_ID.test(text)) return text;
-  if (!/^https?:\/\//i.test(text)) {
-    if (/^[a-z][a-z0-9+.-]*:/i.test(text)) return null; // 다른 scheme (javascript: 등)
-    text = `https://${text}`;
-  }
-  let u: URL;
-  try {
-    u = new URL(text);
-  } catch {
-    return null;
-  }
-  const host = u.hostname.toLowerCase();
-  let candidate = "";
-  if (host === "youtu.be") candidate = u.pathname.replace(/^\/+/, "").split("/")[0] ?? "";
-  else if (YOUTUBE_HOSTS.has(host)) {
-    if (u.pathname === "/watch" || u.pathname === "/watch/") candidate = u.searchParams.get("v") ?? "";
-    else {
-      const prefix = YOUTUBE_PATHS.find((p) => u.pathname.startsWith(p));
-      if (prefix) candidate = u.pathname.slice(prefix.length).split("/")[0] ?? "";
-    }
-  }
-  return YOUTUBE_ID.test(candidate) ? candidate : null;
-}
+/** YouTube 주소에서 영상 ID 읽기 (lib/youtube-id.ts: 소개 자료의 Shorts 카드도 같은 규칙을 쓴다) */
+export { parseYoutubeId } from "./youtube-id";
 
 /** 125 → "2:05", 3725 → "1:02:05". 모르면 "" */
 export function formatDuration(seconds: number | null | undefined): string {

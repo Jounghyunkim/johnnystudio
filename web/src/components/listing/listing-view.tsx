@@ -11,13 +11,14 @@ import { Lexer, type Token, type Tokens } from "marked";
 import { ArrowUpRight, Check, ChevronLeft, ChevronRight, ExternalLink, X } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
-import { type GalleryImage, type ListingKind, type ListingPage, isEmail, isMsStoreUrl, publicWebHost } from "@/lib/listing";
+import { type GalleryImage, type ListingKind, type ListingPage, isEmail, isMsStoreUrl, publicWebHost, shortsIdOf } from "@/lib/listing";
 import { splitLooseStrong } from "@/lib/loose-strong";
 import { UGC_REL } from "@/lib/showroom";
 
 import { MsStoreIcon } from "../ms-store-icon";
 import { panelClass } from "../store/store-ui";
 import { buttonClass, cx } from "../ui";
+import { YouTubeLite } from "../viewers/youtube-lite";
 
 // ── 안전한 Markdown ──
 
@@ -399,6 +400,25 @@ export function MsStoreButton({ href, className }: { href: string; className?: s
       Microsoft Store에서 받기
       <span className="sr-only"> (새 탭에서 열림)</span>
     </a>
+  );
+}
+
+/**
+ * 옆 칸의 Shorts 카드: 소개 자료에 Shorts 영상 주소가 있을 때만 그린다 (없거나 YouTube 주소가 아니면 아무것도 그리지 않는다).
+ * 누르면 그 자리에서 재생한다. 누르기 전에는 썸네일만 불러온다 (YouTubeLite: i.ytimg.com → 누른 뒤 youtube-nocookie.com, CSP 에 허용된 출처).
+ * 회원이 넣은 주소를 그대로 쓰지 않고 거기서 읽은 영상 ID 로만 주소를 만든다.
+ */
+export function ShortsCard({ url, title }: { url: string; title: string }) {
+  const id = shortsIdOf(url);
+  if (!id) return null;
+  return (
+    <section aria-label="Shorts 영상" className={panelClass}>
+      <p className="text-sm font-semibold text-fg">Shorts</p>
+      {/* 좁은 화면에서는 옆 칸이 본문 아래 한 줄이 된다: 세로 영상이 화면보다 길어지지 않게 너비를 묶는다 */}
+      <div className="mx-auto mt-3 max-w-xs">
+        <YouTubeLite key={id} id={id} title={`${title} Shorts`} vertical />
+      </div>
+    </section>
   );
 }
 

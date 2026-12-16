@@ -43,3 +43,4 @@
 | [0034](0034-post-dates.md) | Store 앱·Showroom 서비스에도 날짜(만든 날)를 받는다 (처음 값은 등록하는 날, 새 테이블 `store_app_dates`·`showroom_service_dates`). myStory 는 그 날짜에 놓고, 작품 파일과 이어진 것은 화면에서 정한 날짜가 작품 파일의 날짜를 이긴다 | 제안됨 (구현됨. 0022 의 '처음 공개한 날에 놓는다'를 바꾼다) |
 | [0035](0035-app-install-method.md) | Store 앱마다 설치 방식(`device`·`adb`)을 고른다 (새 테이블 `store_app_installs`, `adb` 는 Android 앱만). `adb` 면 앱 화면의 버전 칸이 'PC에서 adb로 설치' 순서와 명령을 보인다 | 채택됨 (구현됨. 0020 의 Android 설치 안내에 갈래를 더한다) |
 | [0036](0036-deploy-backend-frontend.md) | `deploy.sh [all\|backend\|frontend]` 하나로 회원 API(다시 시작·응답 확인)와 웹(새 릴리스)을 함께 배포한다. sudo 비밀번호는 스크립트가 터미널에서 받고, 터미널이 없으면 멈춘다. `check.sh` 에 `--static`·`--build-only` | 채택됨 (구현됨. 0007 의 '`deploy.sh` 는 재시작을 알려 주기만 한다'를 바꾼다) |
+| [0037](0037-listing-shorts-card.md) | 소개 자료에 YouTube Shorts 주소(`shorts_url`)를 받고, Store·Showroom 상세 화면의 오른쪽 패널에서 바로 재생하는 카드를 보인다 (없으면 그리지 않는다). 영상 ID 로 다시 만든 주소만 저장하고 서버는 열지 않는다. 새 테이블·새 외부 출처 없음 | 제안됨 (구현됨. 0013 의 재검토 조건 '영상') |

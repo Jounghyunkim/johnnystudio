@@ -54,6 +54,7 @@ keywords: [검색어1, 검색어2, 검색어3]   # 연관 검색어 ${L.keywords
 icon: images/icon.png               # 정사각형 PNG 1080×1080
 cover: images/cover.png             # 대표 그림 1920×1080 (선택)
 cover_caption: 대표 그림 설명
+shorts_url:                         # (선택) 소개하는 YouTube Shorts 가 있으면 그 주소 (https://www.youtube.com/shorts/<영상 ID>). 없으면 비워 둔다
 # ── 만든 이·지원 정보 (${msStore ? "Microsoft Store 등록 항목과 같다. " : ""}모르면 비워 둔다) ──
 developer: 만든 사람 또는 회사 이름     # ${L.developer}자까지
 copyright: © 2026 만든 사람           # 저작권·상표 정보 ${L.copyright}자까지
@@ -187,6 +188,7 @@ ${capture}
 - 분류(category)는 다음 값 중 하나:
 ${categoryLines(categories)}${msStore && Object.keys(msCategories).length ? `\n- Microsoft Store 분류(ms_category)는 다음 값 중 하나:\n${categoryLines(msCategories)}` : ""}
 - 만든 이·지원 정보(developer·copyright·license·website·support·privacy_url)는 저장소의 LICENSE·package 정보·README 에서 찾는다. 없으면 비워 두고 나에게 묻는다
+- Shorts 영상(shorts_url)은 내가 알려 준 YouTube Shorts 주소만 넣는다. 영상을 찾아서 넣거나 지어내지 않는다. 없으면 비워 둔다
 - 지원 연락처(support)와 개발자 이름은 화면에 공개된다. 내가 정해 주지 않은 개인 이메일을 넣지 않는다
 - 글자 수·개수 한도를 넘지 않는다. 한도는 양식 안 주석에 있다. 주석(# 뒤)은 지워도 된다
 - 상세 설명은 문단·### 소제목·목록·**굵게**·\`코드\`·웹 링크(http·https)만 쓴다 (HTML·표 안의 그림·바깥 그림 금지)

@@ -169,6 +169,32 @@ def test_store_page_microsoft_store_fields(people: Accounts) -> None:
     assert people.use(None).get("/api/showroom/meta").json()["listing"] == meta["listing"]
 
 
+def test_shorts_url_keeps_only_the_video_id(people: Accounts) -> None:
+    """Shorts 영상: 어떤 모양의 YouTube 주소든 영상 ID 로 다시 만든 주소만 저장한다 (Store·Showroom 같은 규칙)"""
+    dev, app = store_app(people)
+    url = f"/api/store/apps/{app['code']}/page"
+    assert dev.get(f"/api/store/apps/{app['code']}").json()["page"]["shorts_url"] == ""  # 넣지 않았으면 빈 값 (카드가 없다)
+
+    def saved(raw: str) -> str:
+        r = dev.put(url, json={"shorts_url": raw})
+        assert r.status_code == 200, r.text
+        return r.json()["page"]["shorts_url"]
+
+    want = "https://www.youtube.com/shorts/aBcD_123-xY"
+    assert saved("https://youtube.com/shorts/aBcD_123-xY?si=tracking&feature=share") == want
+    assert saved("  https://youtu.be/aBcD_123-xY ") == want
+    assert saved("https://www.youtube.com/watch?v=aBcD_123-xY&t=10s") == want
+    assert saved("") == ""  # 지우기
+
+    for raw in ("https://example.com/shorts/aBcD_123-xY", "https://www.youtube.com/@channel", "javascript:alert(1)", "https://www.youtube.com/shorts/short"):
+        r = dev.put(url, json={"shorts_url": raw})
+        assert r.status_code == 400 and "Shorts" in r.json()["detail"]["message"], raw
+
+    svc_owner, svc = showroom_service(people)
+    r = svc_owner.put(f"/api/showroom/services/{svc['code']}/page", json={"shorts_url": "youtube.com/shorts/aBcD_123-xY"})
+    assert r.status_code == 200 and r.json()["page"]["shorts_url"] == want, r.text
+
+
 def test_release_notes_follow_microsoft_store_limit(people: Accounts) -> None:
     dev = people.use("dev@example.com")
     become_publisher(dev)

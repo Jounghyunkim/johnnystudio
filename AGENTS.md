@@ -3,7 +3,7 @@
 > 이 저장소에서 일하는 **모든 AI 코딩 도구**(Claude Code, Codex, Gemini, Cursor 등)의 공통 규칙이다.
 > Claude Code 는 `CLAUDE.md` 가 이 파일을 불러온다. 규칙을 바꿀 때는 **이 파일만** 고친다. ([ADR-0003](docs/04_architecture/adr/0003-ai-collaboration-docs.md))
 >
-> **Last Updated**: 2026-12-09
+> **Last Updated**: 2026-12-16
 
 ## 1. 프로젝트 요약
 
@@ -15,6 +15,7 @@ JohnnyStudio 의 **포털(허브) 웹사이트**다. 정현 님이 만든 모든
   회원이 앱을 올리고 운영자가 승인하면 공개되는 **Store**(`/store/`)와, 회원 웹 서비스를 소개하는 **Showroom**(`/showroom/`)을 만들었다. 메뉴는 About 오른쪽 구분선 뒤에 있다 (2026-11-24, [ADR-0012](docs/04_architecture/adr/0012-member-store.md) 채택됨).
   **헤더는 `Library · myStory · Work with me · About | Store · Showroom`** 이다 (펼치는 메뉴가 없다, [ADR-0032](docs/04_architecture/adr/0032-mystory-store-direct.md) 채택됨). **myStory 는 Life Log 의 화면 이름**이다 (전에는 'History'. 메뉴·페이지 제목·안내 문구만 바꿨다. 주소는 `/history/` 이고 옛 주소 `/log/` 는 넘겨 주는 페이지다 ([ADR-0030](docs/04_architecture/adr/0030-history-url.md)). 원칙 이름 `Digital Twin & Life Log`, 코드·API·문서의 기능 이름 'Life Log' 는 그대로. 이름은 `lib/nav.ts` 의 `HISTORY_NAV`, 2026-12-05, [ADR-0028](docs/04_architecture/adr/0028-library-first-history.md) 채택됨). Library 는 펼치지 않고 바로 `/library/` 로 가고, Blog·영상·사진·글·하드웨어(주소는 `/story/…` 그대로)는 Library 페이지 머리글의 탭과 바닥글에 있다. 현재 위치는 `Library › 영상` 이다 (`lib/nav.ts` 의 `libraryNav`·`LIBRARY_CRUMB`, 2026-12-05, [ADR-0027](docs/04_architecture/adr/0027-library-life-log-top-menu.md) 채택됨).
   Store·Showroom 게시물의 **소개 자료**(기능·그림 모음·사용 방법·질문·만든 이·지원 정보, Microsoft Store 와 같은 한도)와 AI 프롬프트 복사·md/zip 불러오기를 만들었다 (2026-11-25, [ADR-0013](docs/04_architecture/adr/0013-listing-kit.md) 채택됨).
+  소개 자료에 **YouTube Shorts 주소**가 있으면 Store·Showroom 상세 화면의 오른쪽 패널에서 바로 재생하는 카드가 보인다 (없으면 그리지 않는다, 2026-12-16, [ADR-0037](docs/04_architecture/adr/0037-listing-shorts-card.md) 제안됨).
   Store 는 **전체 앱 · Windows · Android · Mac · Linux 앱**(`/store/<플랫폼>/`)으로 나뉘고 (메뉴의 Store 는 펼치지 않고 바로 `/store/` '전체 앱'으로 가고, 플랫폼은 그 페이지 머리글의 탭이다, ADR-0032), 앱마다 플랫폼 하나를 정해 그 형식의 파일을 올린다 (2026-11-30, [ADR-0020](docs/04_architecture/adr/0020-store-platforms.md) 채택됨).
   **Story › 영상**(`/story/video/`)은 운영자가 사이트 화면에서 영상 파일을 올리거나 YouTube 주소를 넣고 영상마다 설명을 쓰는 곳이다. API·DB 에 두고 영상 파일은 nginx 가 X-Accel 로 내준다 (2026-12-01, [ADR-0021](docs/04_architecture/adr/0021-story-videos-in-api.md) 채택됨).
   YouTube 주소를 넣으면 API 가 YouTube 에서 제목·설명·게시일·길이를 읽어 양식을 미리 채운다 (2026-12-03, [ADR-0023](docs/04_architecture/adr/0023-youtube-autofill.md) 채택됨).
@@ -150,6 +151,7 @@ npm --prefix web run admin -- list|check [slug]|new <slug> --type … --title �
   본문은 글자로만 그린다 (HTML·Markdown 이 아니다). 글꼴 파일은 공개 글이 쓰는 서체만 누구에게나 준다. 본문 한도(3,000자)는 nginx 의 `/api/` 본문 한도 16k 안에 들어가게 정한 값이다 (올리려면 nginx 도 함께 고친다).
 - 소개 자료 (ADR-0013): md·zip 은 **브라우저에서만** 읽는다 (`lib/listing-bundle.ts`, `lib/zip.ts`). 서버는 zip 을 받지 않고, **회원이 준 주소를 서버에서 열거나 캡처하지 않는다** (홈 서버 내부망 SSRF).
   회원 설명의 Markdown 은 `components/listing/listing-view.tsx` 의 `SafeMarkdown`(marked 토큰 → React 요소)으로만 그린다. 항목·한도를 바꾸면 `api/app/listing.py`·`lib/listing.ts`·`lib/listing-fields.ts`·`lib/listing-msstore.ts`·양식(`listing-format.ts`·`listing-prompt.ts`)을 함께 고친다 (Microsoft Store 한도와 맞춘다).
+  Shorts 영상(`shorts_url`, ADR-0037): 서버는 YouTube 주소에서 읽은 **영상 ID 로 다시 만든 주소만** 저장하고 그 주소를 열지 않는다 (`listing._shorts`, Story 영상과 같은 `youtube_id` 규칙). 화면은 저장된 주소에서 다시 읽은 ID 로만 재생기를 그린다 (`ShortsCard` → `YouTubeLite`, 누르기 전에는 썸네일만). YouTube 주소 읽기는 `lib/youtube-id.ts` 한곳에 있다 (API 의 규칙과 함께 고친다).
 
 ### 접근성
 

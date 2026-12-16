@@ -53,6 +53,8 @@ export type ListingDraft = {
   privacyUrl: string;
   msStoreUrl: string;
   msCategory: string;
+  /** Shorts 영상: YouTube 주소 (넣은 그대로. 서버가 영상 ID 로 다시 만든 주소로 저장한다) */
+  shortsUrl: string;
   features: DraftItem<{ title: string; text: string; image: string | null }>[];
   faq: DraftItem<{ q: string; a: string }>[];
   links: DraftItem<{ label: string; url: string }>[];
@@ -100,6 +102,7 @@ export function newDraft(base: DraftBase = {}, page: ListingPage = emptyPage(), 
     privacyUrl: page.privacy_url,
     msStoreUrl: page.ms_store_url,
     msCategory: page.ms_category,
+    shortsUrl: page.shorts_url,
     features: page.features.map((f) => ({ key: newKey("f"), title: f.title, text: f.text, image: f.image ? `img-${f.image}` : null })),
     faq: page.faq.map((x) => ({ key: newKey("q"), ...x })),
     links: page.links.map((x) => ({ key: newKey("l"), ...x })),
@@ -163,6 +166,7 @@ export function applyImport(
   if (m.support) d.support = m.support;
   if (m.privacy_url) d.privacyUrl = m.privacy_url;
   if (m.ms_store_url) d.msStoreUrl = m.ms_store_url;
+  if (m.shorts_url) d.shortsUrl = m.shorts_url;
   if (m.ms_category) {
     if (!msCategories || m.ms_category in msCategories) d.msCategory = m.ms_category;
     else {
@@ -287,6 +291,7 @@ export type PageInput = {
   privacy_url: string;
   ms_store_url: string;
   ms_category: string;
+  shorts_url: string;
 };
 
 /** 서버로 보낼 소개 자료. ids: 그림 key → 서버 그림 id (올리지 못한 그림은 빠진다) */
@@ -309,6 +314,7 @@ export function pageInput(draft: ListingDraft, ids: Map<string, string>): PageIn
     privacy_url: draft.privacyUrl,
     ms_store_url: draft.msStoreUrl,
     ms_category: draft.msCategory,
+    shorts_url: draft.shortsUrl.trim(),
     faq: draft.faq.filter((x) => x.q.trim() || x.a.trim()).map(({ q, a }) => ({ q, a })),
     links: draft.links.filter((x) => x.label.trim() || x.url.trim()).map(({ label, url }) => ({ label, url })),
     gallery: draft.gallery.flatMap((g) => {

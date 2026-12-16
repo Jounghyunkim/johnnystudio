@@ -1,7 +1,7 @@
 # 기능: 소개 자료 (Store·Showroom 게시물 꾸미기, AI 키트, Microsoft Store 공통 항목)
 
 > **상태**: 구현 완료 (개발 환경에서 확인, 운영 서버 설정 전). 결정: [ADR-0013](../../04_architecture/adr/0013-listing-kit.md) (제안됨)
-> **Last Updated**: 2026-12-15
+> **Last Updated**: 2026-12-16
 > **짝**: [Store](store.md) · [Showroom](showroom.md). 권한·검토·신고는 그 명세와 [ADR-0012](../../04_architecture/adr/0012-member-store.md) 를 따른다
 
 ## 왜 (문제와 목적)
@@ -39,7 +39,8 @@ Store(앱)·Showroom(웹 서비스)이 같은 항목을 쓴다. Store 앱이 And
 | 웹 사이트 · 지원 연락처 · 개인정보처리방침 | ✅ 새로 | http·https (지원은 이메일도, ADR-0019) | 같은 칸 (개인정보를 다루면 개인정보처리방침 필수) | 공개된다 (개인정보처리방침에 적음) |
 | Microsoft Store 주소 | ✅ 새로 | `apps.microsoft.com/detail/<12자>` | (등록 뒤 받는 주소) | 상세에 'Microsoft Store에서 받기' (회원 앱도) |
 | 바뀐 점 (Store 버전) | ✅ 2000 → **1,500자** | 1,500자 | 이번 버전의 새로운 기능 (1,500자) | |
-| 영상(트레일러) | ❌ | | 트레일러 (mp4, 최대 15개) | 영상 파일을 받지 않는다. YouTube 주소는 관련 링크로 |
+| Shorts 영상 | ✅ 새로 (2026-12-16) | YouTube Shorts 주소 1개 | (없음) | 상세 화면 오른쪽 패널에서 바로 재생하는 카드. 없으면 카드가 없다. 영상 ID 로 다시 만든 주소만 저장 ([ADR-0037](../../04_architecture/adr/0037-listing-shorts-card.md)) |
+| 영상(트레일러) | ❌ | | 트레일러 (mp4, 최대 15개) | 영상 파일을 받지 않는다. 그 밖의 YouTube 주소는 관련 링크로 |
 | 연령 등급·출시 국가·가격 정책 | ❌ | | IARC 설문 등 | Partner Center 에서 정한다 |
 | 여러 언어 | ❌ | | 언어마다 등록 정보 | 재검토 조건 |
 
@@ -56,6 +57,7 @@ Store(앱)·Showroom(웹 서비스)이 같은 항목을 쓴다. Store 앱이 And
       두 값이 다르면 불러오기 알림에 적는다 (`v1.2.0` 과 `1.2.0` 은 같다). 파일에서 버전을 읽지 못했을 때만 소개 자료의 값을 쓴다 (`listing-draft.ts` 의 `applyImport(…, fileVersion)`). 버전 칸 아래에 '올린 파일에서 읽은 버전: …' 을 보인다
   - Microsoft Store 제출용 항목: 칸 이름(한국어·영어)·값·글자 수·빈 필수 칸, 칸별·전체 복사
   - 상세 화면: 대표 그림, 추천 대상, 주요 기능(그림 곁들임), 화면, 사용 방법, 소개(Markdown), 질문, '한눈에'(가격·개발자·라이선스·환경·웹 사이트·지원·개인정보처리방침·링크·저작권), 그림 크게 보기(`<dialog>`), 연관 검색어
+  - Shorts 카드 (2026-12-16, ADR-0037): 소개 자료에 YouTube Shorts 주소(`shorts_url`)가 있으면 Store·Showroom 상세 화면의 오른쪽 패널 맨 위에 9:16 재생 카드가 보인다. 누르면 그 자리에서 재생한다 (누르기 전에는 썸네일만). 없으면 그리지 않는다. 넣는 곳은 소개 꾸미기 화면의 'Shorts 영상' 묶음과 md 머리말 `shorts_url`
 - **포함하지 않음**
   - 서버가 회원 주소를 캡처하기 (ADR-0013 선택지 B, SSRF)
   - 서버가 zip 을 받아 풀기
@@ -76,7 +78,7 @@ Store(앱)·Showroom(웹 서비스)이 같은 항목을 쓴다. Store 앱이 And
 ## 파일 양식 `johnnystudio-listing/1`
 
 - 읽는 코드: `web/src/lib/listing-format.ts` (절 이름 별칭 `SECTION_ALIASES`), 견본·프롬프트: `web/src/lib/listing-prompt.ts`, 항목 표: `web/src/lib/listing-fields.ts`
-- 머리말(YAML): `format kind name summary category url(showroom) version(store) pricing keywords icon cover cover_caption developer copyright license website support privacy_url ms_store_url ms_category`
+- 머리말(YAML): `format kind name summary category url(showroom) version(store) pricing keywords icon cover cover_caption developer copyright license website support privacy_url ms_store_url ms_category shorts_url`
 - 절: `## 이런 분께 추천해요` `## 주요 기능`(`### 이름` + 글 + `![](images/…)`) `## 사용 방법` `## 상세 설명` `## 필요한 환경` `## 권장 환경` `## 자주 묻는 질문`(`### 질문`) `## 관련 링크` `## 화면` `## 바뀐 점`(store)
 - 첫 `##` 앞의 글은 상세 설명 앞부분. 모르는 절은 상세 설명에 `### 절 이름` 으로 넣고 알린다. 코드 블록 안의 `##` 는 절이 아니다
 - 그림 경로는 zip 안의 상대 경로(PNG·JPEG·WebP)만. `..`·절대 경로·바깥 주소는 버리고 알린다. 한도를 넘는 값은 고치지 않고 알린다 (개수는 자른다)

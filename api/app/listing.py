@@ -11,6 +11,8 @@
 - 그림은 자식 프로세스(analyze.run_screenshot_isolated)가 다시 그린 WebP 만 저장하고 낸다. 원본을 내주지 않는다.
 - 그림 파일: <store_dir>/gallery/<store|showroom>/<코드>/<그림 ID>.webp. 그림 ID 는 무작위라서 한 번 올린 그림은 바뀌지 않는다.
 - 웹이 md·zip 을 읽어 양식을 채운다 (web/src/lib/listing-format.ts). 서버는 zip 을 받지 않는다.
+- Shorts 영상(shorts_url)은 YouTube 주소에서 읽은 영상 ID 로 다시 만든 주소만 저장한다. 서버는 그 주소를 열지 않는다.
+  상세 화면의 옆 칸이 그 ID 로 재생 카드를 그린다 (누른 뒤 youtube-nocookie.com, Story 영상과 같은 출처).
 
 auth.py → store.service → 이 모듈 순서로 가져오므로 여기서는 auth.py 를 가져오지 않는다 (오류는 ListingError).
 """
@@ -79,6 +81,8 @@ MS_CATEGORIES: dict[str, str] = {
 }
 
 _EMAIL = re.compile(r"^[^@\s]{1,64}@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$")
+# Shorts 영상의 저장 모양: 회원이 넣은 주소가 아니라 영상 ID 로 다시 만든 주소 (웹 lib/youtube-id.ts 의 shortsUrl 과 같다)
+SHORTS_URL = "https://www.youtube.com/shorts/"
 _MS_STORE = re.compile(r"^https://apps\.microsoft\.com/detail/[0-9A-Za-z]{12}/?(\?hl=[A-Za-z-]{2,10})?$")
 IMAGE_UPLOAD_MAX_BYTES = 5 * 1024 * 1024  # 회원이 올리는 그림 원본 (nginx 본문 한도 안)
 IMAGE_MAX_BYTES = 3 * 1024 * 1024  # 다시 그린 WebP
@@ -133,6 +137,7 @@ class PageIn(BaseModel):
     privacy_url: str = Field(default="", max_length=1000)
     ms_store_url: str = Field(default="", max_length=1000)
     ms_category: str = Field(default="", max_length=60)
+    shorts_url: str = Field(default="", max_length=1000)
 
 
 # ── 정리 ──
@@ -158,6 +163,7 @@ def empty_page() -> dict[str, Any]:
         "privacy_url": "",
         "ms_store_url": "",
         "ms_category": "",
+        "shorts_url": "",
     }
 
 
@@ -227,6 +233,22 @@ def _ms_store(raw: str) -> str:
     if not _MS_STORE.match(text):
         raise ListingError("Microsoft Store 주소는 https://apps.microsoft.com/detail/<제품 ID 12자> 모양이어야 합니다.")
     return text
+
+
+def _shorts(raw: str) -> str:
+    """Shorts 영상: YouTube 주소(shorts·watch?v=·youtu.be)에서 영상 ID 만 읽어 Shorts 주소로 다시 만든다.
+
+    주소를 열어 보지 않는다 (글자만 읽는다, Story 영상과 같은 규칙). 회원이 넣은 주소의 다른 부분(?si= 등)은 버린다.
+    """
+    from .story.service import youtube_id
+
+    text = raw.strip()
+    if not text:
+        return ""
+    yid = youtube_id(text)
+    if yid is None:
+        raise ListingError("Shorts 영상 주소는 https://www.youtube.com/shorts/<영상 ID> 같은 YouTube 영상 주소여야 합니다.")
+    return f"{SHORTS_URL}{yid}"
 
 
 def clean_page(body: PageIn, current: dict[str, Any] | None) -> dict[str, Any]:
@@ -305,6 +327,7 @@ def clean_page(body: PageIn, current: dict[str, Any] | None) -> dict[str, Any]:
         "privacy_url": _web_url(body.privacy_url, "개인정보처리방침 주소"),
         "ms_store_url": _ms_store(body.ms_store_url),
         "ms_category": body.ms_category,
+        "shorts_url": _shorts(body.shorts_url),
     }
 
 

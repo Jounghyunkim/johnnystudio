@@ -8,7 +8,7 @@ import { ArrowDown, ArrowUp, Eye, ImagePlus, Plus, Star, Trash2, TriangleAlert, 
 import { type ReactNode, useId, useState } from "react";
 
 import { POST_DATE_MIN, todayLocal } from "@/lib/format";
-import { type ListingKind, type ListingPage, GALLERY_ACCEPT, LISTING_LIMITS as L, charCount, emptyPage, isMsStoreUrl, splitLines } from "@/lib/listing";
+import { type ListingKind, type ListingPage, GALLERY_ACCEPT, LISTING_LIMITS as L, charCount, emptyPage, isMsStoreUrl, shortsIdOf, splitLines } from "@/lib/listing";
 import type { ImportedListing } from "@/lib/listing-bundle";
 import { type DraftImage, type ListingDraft, addImages, applyImport, moveItem, newKey, removeImage } from "@/lib/listing-draft";
 import { ICON_ACCEPT } from "@/lib/store";
@@ -18,7 +18,7 @@ import { buttonClass, cx } from "../ui";
 import { inputClass, panelClass } from "../store/store-ui";
 
 import { MsStoreExport } from "./listing-msstore";
-import { KeywordChips, ListingFacts, ListingMain } from "./listing-view";
+import { KeywordChips, ListingFacts, ListingMain, ShortsCard } from "./listing-view";
 
 // ── 미리보기 그림 ──
 
@@ -375,6 +375,28 @@ export function ListingEditor({
         )}
       </Group>
 
+      <Group title="Shorts 영상" description="YouTube Shorts 로 소개 영상을 올렸다면 그 주소를 넣습니다. 상세 화면 오른쪽에 바로 재생하는 카드가 보입니다. 선택입니다. 비워 두면 카드가 없습니다.">
+        <Labeled
+          id={ids("shorts")}
+          label="YouTube Shorts 주소"
+          hint={
+            draft.shortsUrl.trim() && !shortsIdOf(draft.shortsUrl)
+              ? "YouTube 영상 주소가 아닙니다. https://www.youtube.com/shorts/<영상 ID> 모양으로 넣어 주세요."
+              : "Shorts 의 '공유'에서 복사한 주소를 그대로 붙여 넣습니다. 영상 ID 만 저장합니다."
+          }
+        >
+          <input
+            id={ids("shorts")}
+            type="url"
+            placeholder="https://www.youtube.com/shorts/…"
+            maxLength={200}
+            value={draft.shortsUrl}
+            onChange={(e) => set({ shortsUrl: e.target.value })}
+            className={cx(inputClass, "h-11 font-mono text-sm")}
+          />
+        </Labeled>
+      </Group>
+
       <Group title="이런 분께 추천해요" description="누가 쓰면 좋은지 한 줄에 하나씩 적습니다.">
         <LinesField id={ids("audience")} label="추천 대상" value={draft.audience} onChange={(audience) => set({ audience })} max={L.audience} itemMax={L.audienceItem} rows={3} placeholder={"회의록을 자주 쓰는 분\n생각을 빨리 적고 싶은 분"} />
       </Group>
@@ -686,6 +708,7 @@ function DraftPreview({ draft, iconSrc, categories, kind }: { draft: ListingDraf
     support: draft.support.trim(),
     privacy_url: draft.privacyUrl.trim(),
     ms_store_url: isMsStoreUrl(draft.msStoreUrl) ? draft.msStoreUrl.trim() : "",
+    shorts_url: shortsIdOf(draft.shortsUrl) ? draft.shortsUrl.trim() : "",
     keywords: splitLines(draft.keywords, true),
     audience: splitLines(draft.audience),
     features: draft.features.filter((f) => f.title.trim()).map((f) => ({ title: f.title, text: f.text, image: f.image && shown.some((g) => g.key === f.image) ? f.image : null })),
@@ -712,7 +735,8 @@ function DraftPreview({ draft, iconSrc, categories, kind }: { draft: ListingDraf
       </header>
       <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_18rem]">
         <ListingMain page={page} description={draft.description} imageSrc={(key) => src.get(key) ?? ""} title={draft.name || "미리보기"} />
-        <aside>
+        <aside className="space-y-5">
+          <ShortsCard url={page.shorts_url} title={draft.name || "미리보기"} />
           <ListingFacts page={page} kind={kind} />
         </aside>
       </div>

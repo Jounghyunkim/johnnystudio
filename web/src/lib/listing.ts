@@ -5,7 +5,10 @@
  * - 한도는 api/app/listing.py 와 같게 둔다. 바꾸면 둘 다 고친다
  * - 항목과 한도는 Microsoft Store(Partner Center) 등록 항목과 함께 쓸 수 있게 맞췄다 (lib/listing-msstore.ts 가 옮겨 적는다)
  * - 회원이 쓴 글이다. 화면은 React 가 글자로만 그린다 (components/listing/listing-view.tsx)
+ * - Shorts 영상(shorts_url)은 영상 ID 로 다시 만든 주소만 저장된다. 화면은 그 ID 로 만든 재생 카드만 그린다 (shortsIdOf)
  */
+import { parseYoutubeId } from "./youtube-id";
+
 export type ListingKind = "store" | "showroom";
 
 export type GalleryImage = { id: string; caption: string; width: number; height: number };
@@ -36,6 +39,8 @@ export type ListingPage = {
   ms_store_url: string;
   /** Microsoft Store 분류 값 (meta.listing.ms_categories 의 키) */
   ms_category: string;
+  /** Shorts 영상: https://www.youtube.com/shorts/<영상 ID> (없으면 ""). 상세 화면 옆 칸의 재생 카드 */
+  shorts_url: string;
 };
 
 /** 괄호는 같은 칸의 Microsoft Store 한도 */
@@ -91,6 +96,7 @@ export function emptyPage(): ListingPage {
     privacy_url: "",
     ms_store_url: "",
     ms_category: "",
+    shorts_url: "",
   };
 }
 
@@ -103,6 +109,9 @@ export function pageOf(raw: Partial<ListingPage> | null | undefined): ListingPag
 export function isMsStoreUrl(raw: string): boolean {
   return /^https:\/\/apps\.microsoft\.com\/detail\/[0-9A-Za-z]{12}\/?(\?hl=[A-Za-z-]{2,10})?$/.test(raw.trim());
 }
+
+/** Shorts 영상의 영상 ID (YouTube 주소가 아니면 null: 카드를 그리지 않는다). 편집 화면은 넣은 주소가 맞는지 이것으로 본다 */
+export const shortsIdOf = (raw: string | null | undefined): string | null => (raw?.trim() ? parseYoutubeId(raw) : null);
 
 /** 지원 연락처가 이메일인가 (아니면 웹 주소) */
 export const isEmail = (s: string) => s.includes("@") && !s.includes("/");
@@ -123,6 +132,7 @@ export function hasListing(page: ListingPage | null | undefined): boolean {
       page.support ||
       page.privacy_url ||
       page.ms_store_url ||
+      page.shorts_url ||
       page.faq.length ||
       page.links.length ||
       page.gallery.length,

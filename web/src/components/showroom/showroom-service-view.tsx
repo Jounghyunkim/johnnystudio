@@ -13,7 +13,7 @@ import { loadRemote, localDate, parseAppCode, useRemote } from "@/lib/store";
 import { useLocationSearch } from "@/lib/use-location-search";
 
 import { CopyButton } from "../copy-button";
-import { KeywordChips, ListingFacts, ListingMain } from "../listing/listing-view";
+import { KeywordChips, ListingFacts, ListingMain, ShortsCard } from "../listing/listing-view";
 import { StarButton } from "../star-button";
 import { ReportDialog } from "../store/store-app-view";
 import { ErrorBox, Loading, Pill, panelClass, statusTone } from "../store/store-ui";
@@ -160,6 +160,8 @@ export function ShowroomServiceView({ librarySlugs }: { librarySlugs: Readonly<R
         </div>
 
         <aside className="space-y-5">
+          {/* Shorts 영상이 있으면 옆 칸 맨 위에서 바로 재생한다 (없으면 그리지 않는다) */}
+          <ShortsCard url={page.shorts_url} title={s.name} />
           <ListingFacts page={page} kind="showroom" />
           {s.official ? (
             <div className={panelClass}>

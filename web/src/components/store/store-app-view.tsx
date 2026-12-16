@@ -31,7 +31,7 @@ import { useLocationSearch } from "@/lib/use-location-search";
 
 import { PlatformBadge } from "../badges";
 import { CopyButton } from "../copy-button";
-import { KeywordChips, ListingFacts, ListingMain } from "../listing/listing-view";
+import { KeywordChips, ListingFacts, ListingMain, ShortsCard } from "../listing/listing-view";
 import { StarButton } from "../star-button";
 import { Breadcrumb, ButtonLink, ExternalButton, buttonClass, cx } from "../ui";
 import { type DeleteTarget, DeleteDialog } from "./store-edit";
@@ -417,6 +417,8 @@ export function StoreAppView({ librarySlugs }: { librarySlugs: Readonly<Record<s
         </div>
 
         <aside className="space-y-5">
+          {/* Shorts 영상이 있으면 옆 칸 맨 위에서 바로 재생한다 (없으면 그리지 않는다) */}
+          <ShortsCard url={page.shorts_url} title={a.name} />
           <ListingFacts page={page} kind="store" />
           {a.official ? (
             <div className={panelClass}>
